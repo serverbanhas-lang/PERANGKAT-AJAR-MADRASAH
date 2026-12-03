@@ -97,32 +97,263 @@ function summarizeTypeRanges(bankSoal: CbtBankSoalItem[]): Array<{
   return result;
 }
 
-export function parseCbtBankSoalJson(raw: string): CbtBankSoalItem[] {
+function sanitizeAndRepairJsonText(input: string): string {
+  // Replace curly/smart double quotes only outside? Better: normalize smart quotes inside text to regular single quotes/escaped or handle cleanly
+  let src = input
+    .replace(/^\uFEFF/, '')
+    .replace(/[\u201C\u201D]/g, "'")
+    .replace(/[\u2018\u2019]/g, "'");
+
+  // Strip JS variable declaration wrappers like `const BANK_SOAL = ` or `export default `
+  src = src.replace(/^\s*(?:export\s+default\s+|(?:const|let|var)\s+[A-Za-z0-9_$]+\s*=\s*)/i, '');
+  src = src.replace(/;\s*$/, '').trim();
+
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  let expectingKey = false;
+  const stack: Array<'{' | '['> = [];
+
+  const peekNextNonWs = (from: number): { ch: string; idx: number } => {
+    let k = from;
+    while (k < n && /\s/.test(src[k])) k++;
+    return { ch: k < n ? src[k] : '', idx: k };
+  };
+
+  while (i < n) {
+    const ch = src[i];
+
+    // Whitespace
+    if (/\s/.test(ch)) {
+      out += ch;
+      i++;
+      continue;
+    }
+
+    // JS line comments
+    if (ch === '/' && src[i + 1] === '/') {
+      i += 2;
+      while (i < n && src[i] !== '\n') i++;
+      continue;
+    }
+
+    // JS block comments
+    if (ch === '/' && src[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+
+    if (ch === '{') {
+      stack.push('{');
+      expectingKey = true;
+      out += '{';
+      i++;
+      continue;
+    }
+
+    if (ch === '[') {
+      stack.push('[');
+      expectingKey = false;
+      out += '[';
+      i++;
+      continue;
+    }
+
+    if (ch === '}' || ch === ']') {
+      // Remove trailing comma before } or ]
+      out = out.replace(/,\s*$/, '');
+      stack.pop();
+      expectingKey = false;
+      out += ch;
+      i++;
+      continue;
+    }
+
+    if (ch === ',') {
+      expectingKey = stack[stack.length - 1] === '{';
+      out += ',';
+      i++;
+      continue;
+    }
+
+    if (ch === ':') {
+      expectingKey = false;
+      out += ':';
+      i++;
+      continue;
+    }
+
+    // Double-quoted or single-quoted string
+    if (ch === '"' || ch === "'") {
+      const quoteChar = ch;
+      const isKeyContext = expectingKey;
+      out += '"';
+      i++;
+      while (i < n) {
+        const sc = src[i];
+        if (sc === '\\') {
+          const next = src[i + 1];
+          if (next === undefined) {
+            out += '\\\\';
+            i++;
+            break;
+          }
+          if ('"\\/bfnrt'.includes(next)) {
+            out += '\\' + next;
+            i += 2;
+            continue;
+          }
+          if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(src.slice(i + 2, i + 6))) {
+            out += src.slice(i, i + 6);
+            i += 6;
+            continue;
+          }
+          if (next === "'") {
+            out += "'";
+            i += 2;
+            continue;
+          }
+          // Invalid backslash escape (e.g. \a or LaTeX \frac) -> escape the backslash
+          out += '\\\\' + next;
+          i += 2;
+          continue;
+        }
+
+        if (sc === '\n') {
+          out += '\\n';
+          i++;
+          continue;
+        }
+        if (sc === '\r') {
+          out += '\\r';
+          i++;
+          continue;
+        }
+        if (sc === '\t') {
+          out += '\\t';
+          i++;
+          continue;
+        }
+
+        if (sc === quoteChar) {
+          const after = peekNextNonWs(i + 1);
+          let isClosing = false;
+          if (isKeyContext) {
+            isClosing = after.ch === ':';
+          } else {
+            if (after.ch === '' || after.ch === '}' || after.ch === ']') {
+              isClosing = true;
+            } else if (after.ch === ',') {
+              const afterComma = peekNextNonWs(after.idx + 1);
+              if (
+                afterComma.ch === '"' ||
+                afterComma.ch === "'" ||
+                afterComma.ch === '{' ||
+                afterComma.ch === '[' ||
+                afterComma.ch === '}' ||
+                afterComma.ch === ']' ||
+                afterComma.ch === '-' ||
+                /[0-9]/.test(afterComma.ch) ||
+                /^(?:true|false|null)\b/.test(src.slice(afterComma.idx, afterComma.idx + 6)) ||
+                (stack[stack.length - 1] === '{' && /^[A-Za-z_$][A-Za-z0-9_$]*\s*:/.test(src.slice(afterComma.idx, afterComma.idx + 40)))
+              ) {
+                isClosing = true;
+              }
+            }
+          }
+
+          if (isClosing) {
+            out += '"';
+            i++;
+            break;
+          }
+          // Interior unescaped quote
+          out += quoteChar === '"' ? '\\"' : "'";
+          i++;
+          continue;
+        }
+
+        if (quoteChar === "'" && sc === '"') {
+          out += '\\"';
+          i++;
+          continue;
+        }
+
+        out += sc;
+        i++;
+      }
+      if (isKeyContext) expectingKey = false;
+      continue;
+    }
+
+    // Unquoted object key (e.g. nomor: 1)
+    if (expectingKey && /[A-Za-z_$]/.test(ch)) {
+      let key = '';
+      while (i < n && /[A-Za-z0-9_$]/.test(src[i])) {
+        key += src[i];
+        i++;
+      }
+      out += `"${key}"`;
+      expectingKey = false;
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return out;
+}
+
+export function repairAndParseAiJson(raw: string): unknown {
   const trimmed = String(raw || '').trim();
   if (!trimmed) {
-    throw new Error('Teks JSON BANK_SOAL masih kosong.');
+    throw new Error('Teks JSON masih kosong.');
   }
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+
+  const fenceMatch = trimmed.match(/```(?:json|javascript|js)?\s*([\s\S]*?)```/i);
   const candidate = (fenceMatch ? fenceMatch[1] : trimmed).trim();
-  let parsed: unknown;
+
   try {
-    parsed = JSON.parse(candidate);
+    return JSON.parse(candidate);
   } catch {
-    const arrStart = candidate.indexOf('[');
-    const arrEnd = candidate.lastIndexOf(']');
+    // Try extracting array or object slice first
     const objStart = candidate.indexOf('{');
     const objEnd = candidate.lastIndexOf('}');
-    let slice = '';
+    const arrStart = candidate.indexOf('[');
+    const arrEnd = candidate.lastIndexOf(']');
+
+    let slice = candidate;
     if (arrStart !== -1 && arrEnd > arrStart && (objStart === -1 || arrStart < objStart)) {
       slice = candidate.slice(arrStart, arrEnd + 1);
     } else if (objStart !== -1 && objEnd > objStart) {
       slice = candidate.slice(objStart, objEnd + 1);
     }
-    if (!slice) {
-      throw new Error('Format JSON BANK_SOAL tidak valid.');
+
+    try {
+      return JSON.parse(slice);
+    } catch {
+      const repaired = sanitizeAndRepairJsonText(slice);
+      try {
+        return JSON.parse(repaired);
+      } catch (innerErr) {
+        const detail = innerErr instanceof Error ? innerErr.message : '';
+        throw new Error(
+          `Format JSON tidak dapat dibaca (${detail || 'sintaks JSON terpotong/tidak valid'}). Pastikan seluruh blok JSON tersalin utuh dan tidak menggunakan tanda kutip ganda (") tanpa backslash (\\") di dalam teks.`
+        );
+      }
     }
-    parsed = JSON.parse(slice);
   }
+}
+
+export function parseCbtBankSoalJson(raw: string): CbtBankSoalItem[] {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) {
+    throw new Error('Teks JSON BANK_SOAL masih kosong.');
+  }
+  const parsed = repairAndParseAiJson(trimmed);
 
   const root =
     parsed && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -134,7 +365,11 @@ export function parseCbtBankSoalJson(raw: string): CbtBankSoalItem[] {
       ? root.bankSoal
       : Array.isArray(root?.BANK_SOAL)
         ? root.BANK_SOAL
-        : [];
+        : Array.isArray(root?.questions)
+          ? root.questions
+          : Array.isArray(root?.soal)
+            ? root.soal
+            : [];
 
   if (list.length === 0) {
     throw new Error('JSON tidak berisi daftar soal ("bankSoal" atau array soal).');
@@ -144,10 +379,12 @@ export function parseCbtBankSoalJson(raw: string): CbtBankSoalItem[] {
   return list
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
     .map((item, idx) => {
-      const tipeRaw = String(item.tipe || 'pg_tunggal').toLowerCase().trim();
+      const tipeRaw = String(item.tipe || item.type || 'pg_tunggal').toLowerCase().trim();
       const stimulus = String(item.stimulus || '').trim();
-      const pertanyaan = String(item.pertanyaan || `Soal nomor ${idx + 1}`).trim();
-      const pembahasan = String(item.pembahasan || 'Pembahasan merujuk pada bahan ajar.').trim();
+      const pertanyaan = String(item.pertanyaan || item.question || `Soal nomor ${idx + 1}`).trim();
+      const pembahasan = String(
+        item.pembahasan || item.explanation || item.essayRubric || 'Pembahasan merujuk pada bahan ajar.'
+      ).trim();
 
       if (tipeRaw === 'pg_kompleks') {
         const rawOpsi = Array.isArray(item.opsi) ? item.opsi : [];
@@ -220,17 +457,24 @@ export function parseCbtBankSoalJson(raw: string): CbtBankSoalItem[] {
         };
       }
 
-      const rawOpsi = Array.isArray(item.opsi) ? item.opsi : [];
+      const rawOpsi = Array.isArray(item.opsi)
+        ? item.opsi
+        : Array.isArray(item.options)
+          ? item.options
+          : [];
       const opsi = (rawOpsi.length >= 2 ? rawOpsi : LETTERS.map((l) => ({ id: l, teks: `Opsi ${l}` })))
         .slice(0, 5)
         .map((o: unknown, oi: number) => {
           const obj = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
           return {
             id: LETTERS[oi] || String(obj.id || LETTERS[oi]).toUpperCase().charAt(0),
-            teks: String(obj.teks || o || `Pilihan ${LETTERS[oi]}`).trim(),
+            teks: String(obj.teks || (typeof o === 'string' ? o : '') || `Pilihan ${LETTERS[oi]}`).trim(),
           };
         });
-      const rawKunci = String(item.kunci ?? item.kunciTunggal ?? 'A').trim().toUpperCase().charAt(0);
+      const rawKunci =
+        typeof item.correctAnswerIndex === 'number'
+          ? LETTERS[item.correctAnswerIndex] || 'A'
+          : String(item.kunci ?? item.kunciTunggal ?? 'A').trim().toUpperCase().charAt(0);
       return {
         nomor: idx + 1,
         tipe: 'pg_tunggal',
@@ -283,7 +527,9 @@ KOMPOSISI WAJIB (${total} SOAL):
 4. ${params.jumlahBenarSalah} soal "benar_salah" (kunci "BENAR" atau "SALAH")
 
 KELUARAN WAJIB:
-Kembalikan HANYA JSON valid dengan struktur:
+Kembalikan HANYA JSON valid (tanpa komentar dan tanpa teks pengantar/penutup).
+PENTING: Di dalam isi teks ("stimulus", "pertanyaan", "teks", "pembahasan"), JANGAN menulis tanda kutip ganda (") — gunakan tanda kutip tunggal (') misalnya class='arab-text' atau 'istilah' agar sintaks JSON selalu valid!
+Struktur wajib:
 {
   "bankSoal": [
     {
@@ -339,7 +585,7 @@ Kembalikan HANYA JSON valid dengan struktur:
       "nomor": 4,
       "tipe": "benar_salah",
       "stimulus": "...",
-      "pertanyaan": "Tentukan apakah pernyataan berikut BENAR atau SALAH:\\n\\"...\\"",
+      "pertanyaan": "Tentukan apakah pernyataan berikut BENAR atau SALAH: '...'",
       "kunci": "BENAR",
       "pembahasan": "..."
     }

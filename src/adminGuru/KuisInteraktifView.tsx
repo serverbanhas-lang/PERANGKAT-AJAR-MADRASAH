@@ -592,25 +592,43 @@ export const KuisInteraktifView: React.FC = () => {
     }
     setCbtGenerating(true);
     try {
-      const res = await fetch('/api/generate-cbt-quiz', {
+      const payload = {
+        materiText: customMateriText,
+        judul: cbtMetadata.judulTopik,
+        mapel: cbtMetadata.mapel,
+        kelas: `${cbtMetadata.tingkatLabel} (${cbtMetadata.faseLabel})`,
+        pertemuanJp: pertemuanJpLabel,
+        tp: cbtMetadata.tujuanPembelajaran,
+        jumlahPgTunggal: cbtPgTunggal,
+        jumlahPgKompleks: cbtPgKompleks,
+        jumlahMenjodohkan: cbtMenjodohkan,
+        jumlahBenarSalah: cbtBenarSalah,
+        tingkatKesulitan: kesulitan,
+      };
+
+      let res = await fetch('/api/generate-cbt-quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          materiText: customMateriText,
-          judul: cbtMetadata.judulTopik,
-          mapel: cbtMetadata.mapel,
-          kelas: `${cbtMetadata.tingkatLabel} (${cbtMetadata.faseLabel})`,
-          pertemuanJp: pertemuanJpLabel,
-          tp: cbtMetadata.tujuanPembelajaran,
-          jumlahPgTunggal: cbtPgTunggal,
-          jumlahPgKompleks: cbtPgKompleks,
-          jumlahMenjodohkan: cbtMenjodohkan,
-          jumlahBenarSalah: cbtBenarSalah,
-          tingkatKesulitan: kesulitan,
-        }),
+        body: JSON.stringify(payload),
       });
-      const data = await res.json().catch(() => ({}));
+      let data = await res.json().catch(() => ({}));
+
+      if (res.status === 404 && !data.error) {
+        res = await fetch('/api/generate-quiz', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, mode: 'cbt-html' }),
+        });
+        data = await res.json().catch(() => ({}));
+      }
+
       if (!res.ok) {
+        if (res.status === 404 && !data.error) {
+          setCbtShowImportPanel(true);
+          throw new Error(
+            'Endpoint server CBT belum tersedia (HTTP 404). Muat ulang halaman atau gunakan "Opsi Prompt / Tempel JSON" di bawah untuk menyusun soal lewat Gemini Web.'
+          );
+        }
         throw new Error(data.error || `Gagal men-generate CBT HTML (HTTP ${res.status})`);
       }
       const bankSoal: CbtBankSoalItem[] = Array.isArray(data.bankSoal) ? data.bankSoal : [];

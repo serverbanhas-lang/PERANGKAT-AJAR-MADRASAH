@@ -197,20 +197,27 @@ function formatGeminiError(err: unknown, fallbackMsg: string): { status: number;
     return {
       status: 403,
       message:
-        'API Key Gemini tidak valid atau ditolak. Periksa API Key di Settings > Secrets, atau gunakan menu "Salin Prompt & Tempel JSON".',
+        'API Key Gemini tidak valid atau ditolak. Periksa API Key di Settings > Secrets, atau gunakan menu "Opsi Prompt / Tempel JSON".',
     };
   }
   if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
     return {
       status: 429,
       message:
-        'Kuota Gemini API sedang penuh (429). Tunggu sebentar atau gunakan menu "Salin Prompt (Gemini / ChatGPT) & Tempel JSON".',
+        'Kuota Gemini API sedang penuh (429). Tunggu sebentar atau gunakan menu "Opsi Prompt / Tempel JSON".',
+    };
+  }
+  if (lower.includes('503') || lower.includes('unavailable') || lower.includes('high demand') || lower.includes('overloaded')) {
+    return {
+      status: 503,
+      message:
+        'Server Gemini AI sedang padat sementara (503). Silakan klik Generate lagi beberapa detik lagi, atau gunakan "Opsi Prompt / Tempel JSON".',
     };
   }
   if (lower.includes('not_found') || lower.includes('404')) {
     return {
       status: 404,
-      message: `Model AI tidak ditemukan (${rawMsg}). Silakan gunakan menu "Salin Prompt & Tempel JSON".`,
+      message: `Model AI tidak ditemukan (${rawMsg}). Silakan gunakan menu "Opsi Prompt / Tempel JSON".`,
     };
   }
   return { status: 500, message: rawMsg || fallbackMsg };
@@ -219,7 +226,7 @@ function formatGeminiError(err: unknown, fallbackMsg: string): { status: number;
 async function generateContentWithRetry(
   ai: GoogleGenAI,
   params: Parameters<GoogleGenAI['models']['generateContent']>[0],
-  maxAttempts = 2
+  maxAttempts = 3
 ) {
   let lastErr: unknown;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -228,11 +235,18 @@ async function generateContentWithRetry(
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message.toLowerCase() : '';
-      const isTransient = msg.includes('503') || msg.includes('unavailable') || msg.includes('429') || msg.includes('timeout');
+      const isTransient =
+        msg.includes('503') ||
+        msg.includes('unavailable') ||
+        msg.includes('high demand') ||
+        msg.includes('overloaded') ||
+        msg.includes('429') ||
+        msg.includes('timeout') ||
+        msg.includes('fetch failed');
       if (!isTransient || attempt === maxAttempts - 1) {
         throw err;
       }
-      await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+      await new Promise((resolve) => setTimeout(resolve, 750 * (attempt + 1)));
     }
   }
   throw lastErr;
@@ -436,6 +450,10 @@ Kembalikan JSON dengan field: pokok, subMateri, ringkasan (1-3 kalimat pengantar
 
   // Generator Soal Kuis Interaktif dari Bahan Ajar Mendalam
   app.post('/api/generate-quiz', async (req, res) => {
+    if (req.body?.mode === 'cbt-html') {
+      await handleGenerateCbtQuiz(req, res);
+      return;
+    }
     try {
       const ai = getGenAI();
       const {
@@ -533,7 +551,7 @@ INSTRUKSI:
   });
 
   // Generator Bank Soal CBT HTML Standalone (PG Tunggal, PG Kompleks, Menjodohkan, Benar/Salah)
-  app.post('/api/generate-cbt-quiz', async (req, res) => {
+  const handleGenerateCbtQuiz = async (req: express.Request, res: express.Response) => {
     try {
       const ai = getGenAI();
       const {
@@ -566,8 +584,91 @@ INSTRUKSI:
         return;
       }
 
-      const prompt = `Anda adalah guru profesional Madrasah Aliyah dan penyusun soal Asesmen Formatif CBT (Computer Based Test) berbasis HOTS, pemahaman mendalam, dan literasi numerasi.
-Buatlah tepat ${total} butir soal terstruktur untuk ujian CBT berdasarkan BAHAN AJAR MENDALAM berikut.
+      const cbtItemSchema = {
+        type: Type.OBJECT,
+        properties: {
+          tipe: {
+            type: Type.STRING,
+            description: '"pg_tunggal" | "pg_kompleks" | "menjodohkan" | "benar_salah"',
+          },
+          stimulus: { type: Type.STRING },
+          pertanyaan: { type: Type.STRING },
+          opsi: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                id: { type: Type.STRING },
+                teks: { type: Type.STRING },
+              },
+              required: ['id', 'teks'],
+            },
+          },
+          kunciTunggal: { type: Type.STRING },
+          kunciKompleks: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          pasangan: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                id: { type: Type.STRING },
+                kiri: { type: Type.STRING },
+                kunciKanan: { type: Type.STRING },
+              },
+              required: ['id', 'kiri', 'kunciKanan'],
+            },
+          },
+          pilihanKanan: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                id: { type: Type.STRING },
+                teks: { type: Type.STRING },
+              },
+              required: ['id', 'teks'],
+            },
+          },
+          pembahasan: { type: Type.STRING },
+        },
+        required: ['tipe', 'stimulus', 'pertanyaan', 'pembahasan'],
+      };
+
+      const runCbtBatch = async (counts: {
+        pg: number;
+        pgk: number;
+        match: number;
+        bs: number;
+      }): Promise<Array<Record<string, unknown>>> => {
+        const batchTotal = counts.pg + counts.pgk + counts.match + counts.bs;
+        if (batchTotal <= 0) return [];
+        const compLines: string[] = [];
+        if (counts.pg > 0) {
+          compLines.push(
+            `- ${counts.pg} soal bertipe "pg_tunggal" (Pilihan Ganda Tunggal, tepat 5 opsi A..E pada "opsi"). Isi "kunciTunggal" dengan tepat satu huruf ("A".."E").`
+          );
+        }
+        if (counts.pgk > 0) {
+          compLines.push(
+            `- ${counts.pgk} soal bertipe "pg_kompleks" (Pilihan Ganda Kompleks, tepat 5 opsi A..E pada "opsi", 2-4 jawaban benar). Akhiri pertanyaan dengan "(Pilih lebih dari satu jawaban yang benar)". Isi "kunciKompleks" dengan array huruf benar.`
+          );
+        }
+        if (counts.match > 0) {
+          compLines.push(
+            `- ${counts.match} soal bertipe "menjodohkan" (4 pasangan P1..P4 di "pasangan" dan 4 "pilihanKanan" A..D yang urutannya diacak).`
+          );
+        }
+        if (counts.bs > 0) {
+          compLines.push(
+            `- ${counts.bs} soal bertipe "benar_salah". Awali "pertanyaan" dengan "Tentukan apakah pernyataan berikut BENAR atau SALAH:" dan isi "kunciTunggal" dengan "BENAR" atau "SALAH".`
+          );
+        }
+
+        const prompt = `Anda adalah guru profesional Madrasah Aliyah dan penyusun soal Asesmen Formatif CBT berbasis HOTS, pemahaman mendalam, dan literasi numerasi.
+Buatlah tepat ${batchTotal} butir soal LENGKAP dan BERKUALITAS berdasarkan BAHAN AJAR MENDALAM berikut.
 
 IDENTITAS UJIAN:
 - Judul / Topik Materi: ${judul || 'Asesmen Formatif Materi'}
@@ -578,85 +679,47 @@ IDENTITAS UJIAN:
 - Tingkat Kesulitan: ${tingkatKesulitan}
 
 BAHAN AJAR MENDALAM (SUMBER UTAMA MATERI JP INI):
-${String(materiText).slice(0, 18000)}
+${String(materiText).slice(0, 16000)}
 
-KOMPOSISI WAJIB (HARUS TEPAT JUMLAH & URUTANNYA):
-1. ${cntPg} soal bertipe "pg_tunggal" (Pilihan Ganda Tunggal, tepat 5 opsi: A, B, C, D, E). Isi "kunciTunggal" dengan tepat satu huruf ("A", "B", "C", "D", atau "E").
-2. ${cntPgk} soal bertipe "pg_kompleks" (Pilihan Ganda Kompleks, tepat 5 opsi: A, B, C, D, E, dengan 2 sampai 4 jawaban benar). Akhiri pertanyaan dengan "(Pilih lebih dari satu jawaban yang benar)". Isi "kunciKompleks" dengan array huruf benar, misal ["A","B","C"].
-3. ${cntMatch} soal bertipe "menjodohkan" (4 pasangan per soal). Isi "pasangan" array tepat 4 objek { "id": "P1".."P4", "kiri": "1. ...", "kunciKanan": "A".."D" } dan "pilihanKanan" array tepat 4 objek { "id": "A".."D", "teks": "..." } yang diacak kuncinya (bukan urutan A, B, C, D lurus).
-4. ${cntBs} soal bertipe "benar_salah". Format "pertanyaan" diawali "Tentukan apakah pernyataan berikut BENAR atau SALAH:\n\"...\"". Isi "kunciTunggal" dengan "BENAR" atau "SALAH".
+KOMPOSISI WAJIB (${batchTotal} SOAL):
+${compLines.join('\n')}
 
-ATURAN KUALITAS SOAL:
-- Seluruh soal wajib akurat dan merujuk langsung pada BAHAN AJAR MENDALAM di atas.
-- Setiap soal memiliki "stimulus" (kutipan kasus, ilustrasi sejarah/kontekstual, data tabel HTML <table class='w-full text-xs border-collapse border border-slate-300 mt-2'>...</table> untuk literasi numerasi/perbandingan jika relevan, atau analisis konsep) dan "pembahasan" yang jelas serta edukatif.
-- Jika materi melibatkan teks Arab, dalil Al-Qur'an, Hadis, atau kosakata Arab, tuliskan berharakat lengkap dibungkus <span class='arab-text font-bold text-slate-900 mx-1'>...</span>.`;
+ATURAN WAJIB:
+- Seluruh soal wajib berisi teks pertanyaan, stimulus, opsi/pasangan, kunci jawaban, dan pembahasan yang lengkap dan nyata sesuai bahan ajar di atas (jangan pernah mengembalikan soal kosong/placeholder).
+- Gunakan atribut kutip tunggal pada HTML di dalam teks seperti <span class='arab-text font-bold text-slate-900 mx-1'>...</span> atau <table class='w-full text-xs border-collapse border border-slate-300 mt-2'>...</table>.
+- Jika materi melibatkan teks Arab/dalil/kosakata Arab, sertakan harakat lengkap.`;
 
-      const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              bankSoal: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    tipe: {
-                      type: Type.STRING,
-                      description: '"pg_tunggal" | "pg_kompleks" | "menjodohkan" | "benar_salah"',
-                    },
-                    stimulus: { type: Type.STRING },
-                    pertanyaan: { type: Type.STRING },
-                    opsi: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          id: { type: Type.STRING },
-                          teks: { type: Type.STRING },
-                        },
-                      },
-                    },
-                    kunciTunggal: { type: Type.STRING },
-                    kunciKompleks: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
-                    pasangan: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          id: { type: Type.STRING },
-                          kiri: { type: Type.STRING },
-                          kunciKanan: { type: Type.STRING },
-                        },
-                      },
-                    },
-                    pilihanKanan: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          id: { type: Type.STRING },
-                          teks: { type: Type.STRING },
-                        },
-                      },
-                    },
-                    pembahasan: { type: Type.STRING },
-                  },
+        const response = await generateContentWithRetry(ai, {
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                bankSoal: {
+                  type: Type.ARRAY,
+                  items: cbtItemSchema,
                 },
               },
+              required: ['bankSoal'],
             },
           },
-        },
-      });
+        });
 
-      const parsed = parseGeminiJson<{ bankSoal?: Array<Record<string, unknown>> }>(response.text);
-      const rawItems = Array.isArray(parsed.bankSoal) ? parsed.bankSoal : [];
+        const parsed = parseGeminiJson<{ bankSoal?: Array<Record<string, unknown>> }>(response.text);
+        return Array.isArray(parsed.bankSoal) ? parsed.bankSoal : [];
+      };
+
+      let rawItems: Array<Record<string, unknown>> = [];
+      if (total > 12 && cntPg > 0 && cntPgk + cntMatch + cntBs > 0) {
+        const part1 = await runCbtBatch({ pg: cntPg, pgk: 0, match: 0, bs: 0 });
+        const part2 = await runCbtBatch({ pg: 0, pgk: cntPgk, match: cntMatch, bs: cntBs });
+        rawItems = [...part1, ...part2];
+      } else {
+        rawItems = await runCbtBatch({ pg: cntPg, pgk: cntPgk, match: cntMatch, bs: cntBs });
+      }
+
       if (rawItems.length === 0) {
         res.status(500).json({ error: 'AI tidak mengembalikan daftar soal CBT. Silakan coba lagi.' });
         return;
@@ -677,7 +740,7 @@ ATURAN KUALITAS SOAL:
               const obj = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
               return {
                 id: LETTERS[oi] || String(obj.id || LETTERS[oi]).toUpperCase().charAt(0),
-                teks: String(obj.teks || o || `Pernyataan ${LETTERS[oi]}`).trim(),
+                teks: String(obj.teks || (typeof o === 'string' ? o : '') || `Pernyataan ${LETTERS[oi]}`).trim(),
               };
             });
           const validIds = new Set(opsi.map((o) => o.id));
@@ -704,7 +767,7 @@ ATURAN KUALITAS SOAL:
               const obj = (pk && typeof pk === 'object' ? pk : {}) as Record<string, unknown>;
               return {
                 id: LETTERS[pi] || 'A',
-                teks: String(obj.teks || pk || `Pilihan ${LETTERS[pi]}`).trim(),
+                teks: String(obj.teks || (typeof pk === 'string' ? pk : '') || `Pilihan ${LETTERS[pi]}`).trim(),
               };
             });
           const validKananIds = new Set(pilihanKanan.map((p) => p.id));
@@ -744,7 +807,6 @@ ATURAN KUALITAS SOAL:
           };
         }
 
-        // Default: pg_tunggal
         const rawOpts = Array.isArray(item.opsi) ? item.opsi : [];
         const opsi = (rawOpts.length >= 2 ? rawOpts : ['A', 'B', 'C', 'D', 'E'].map((l) => ({ id: l, teks: `Opsi ${l}` })))
           .slice(0, 5)
@@ -752,7 +814,7 @@ ATURAN KUALITAS SOAL:
             const obj = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
             return {
               id: LETTERS[oi] || String(obj.id || LETTERS[oi]).toUpperCase().charAt(0),
-              teks: String(obj.teks || o || `Pilihan ${LETTERS[oi]}`).trim(),
+              teks: String(obj.teks || (typeof o === 'string' ? o : '') || `Pilihan ${LETTERS[oi]}`).trim(),
             };
           });
         const validIds = new Set(opsi.map((o) => o.id));
@@ -774,7 +836,9 @@ ATURAN KUALITAS SOAL:
       const formatted = formatGeminiError(err, 'Gagal membuat soal CBT HTML dengan Gemini AI.');
       res.status(formatted.status).json({ error: formatted.message });
     }
-  });
+  };
+
+  app.post('/api/generate-cbt-quiz', handleGenerateCbtQuiz);
 
   // Generator Media Pembelajaran Interaktif (JSON Presentasi PowerPoint HTML5/JS)
   app.post('/api/generate-media', async (req, res) => {

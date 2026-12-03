@@ -22,6 +22,7 @@ import type {
   StudentItem,
   TingkatKelas,
 } from '../types/adminGuru';
+import { repairAndParseAiJson } from './cbtHtmlTemplate';
 
 export const DEFAULT_CLASSES: KelasItem[] = [
   { id: 'kls_10_a', tingkat: '10', nama: 'X-A', jurusan: 'Umum' },
@@ -1500,38 +1501,7 @@ export function extractJsonFromAiOutput(raw: string): unknown {
   if (!trimmed) {
     throw new Error('Teks JSON masih kosong. Tempelkan hasil JSON dari Gemini atau ChatGPT terlebih dahulu.');
   }
-
-  // Hapus markdown code fence jika ada (```json ... ```)
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = (fenceMatch ? fenceMatch[1] : trimmed).trim();
-
-  try {
-    return JSON.parse(candidate);
-  } catch {
-    // Cari blok JSON pertama {...} atau [...] jika AI menambahkan kalimat pengantar/penutup
-    const objStart = candidate.indexOf('{');
-    const objEnd = candidate.lastIndexOf('}');
-    const arrStart = candidate.indexOf('[');
-    const arrEnd = candidate.lastIndexOf(']');
-
-    let slice = '';
-    if (arrStart !== -1 && arrEnd > arrStart && (objStart === -1 || arrStart < objStart)) {
-      slice = candidate.slice(arrStart, arrEnd + 1);
-    } else if (objStart !== -1 && objEnd > objStart) {
-      slice = candidate.slice(objStart, objEnd + 1);
-    }
-
-    if (slice) {
-      try {
-        return JSON.parse(slice);
-      } catch {
-        // lanjut lempar pesan ramah
-      }
-    }
-    throw new Error(
-      'Format JSON tidak dapat dibaca. Pastikan seluruh blok JSON { ... } atau [ ... ] tersalin utuh dari Gemini/ChatGPT tanpa terpotong.'
-    );
-  }
+  return repairAndParseAiJson(trimmed);
 }
 
 function normalizeLetterIndex(val: unknown, optionCount: number): number {
@@ -1866,7 +1836,7 @@ ATURAN SOAL:
 4. Seluruh soal harus akurat dan merujuk pada bahan ajar di atas.
 
 KELUARAN WAJIB:
-Kembalikan HANYA JSON valid (tanpa teks pengantar/penutup atau markdown) dengan struktur persis seperti berikut:
+Kembalikan HANYA JSON valid (tanpa teks pengantar/penutup atau komentar). Gunakan tanda kutip tunggal (') di dalam teks pertanyaan/opsi (jangan pakai tanda kutip ganda " di dalam teks JSON) dengan struktur persis seperti berikut:
 {
   "judul": "${(params.judul || 'Kuis Pembelajaran').replace(/"/g, '\\"')}",
   "questions": [
