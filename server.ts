@@ -532,6 +532,250 @@ INSTRUKSI:
     }
   });
 
+  // Generator Bank Soal CBT HTML Standalone (PG Tunggal, PG Kompleks, Menjodohkan, Benar/Salah)
+  app.post('/api/generate-cbt-quiz', async (req, res) => {
+    try {
+      const ai = getGenAI();
+      const {
+        materiText = '',
+        judul = '',
+        mapel = '',
+        kelas = '',
+        pertemuanJp = '',
+        tp = '',
+        jumlahPgTunggal = 15,
+        jumlahPgKompleks = 5,
+        jumlahMenjodohkan = 2,
+        jumlahBenarSalah = 3,
+        tingkatKesulitan = 'Campuran (LOTS & HOTS)',
+      } = req.body || {};
+
+      if (!String(materiText).trim()) {
+        res.status(400).json({ error: 'Teks bahan ajar mendalam tidak boleh kosong.' });
+        return;
+      }
+
+      const cntPg = Math.max(0, Math.min(30, Number(jumlahPgTunggal) || 0));
+      const cntPgk = Math.max(0, Math.min(15, Number(jumlahPgKompleks) || 0));
+      const cntMatch = Math.max(0, Math.min(10, Number(jumlahMenjodohkan) || 0));
+      const cntBs = Math.max(0, Math.min(15, Number(jumlahBenarSalah) || 0));
+      const total = cntPg + cntPgk + cntMatch + cntBs;
+
+      if (total === 0) {
+        res.status(400).json({ error: 'Minimal harus ada 1 soal untuk dibuat.' });
+        return;
+      }
+
+      const prompt = `Anda adalah guru profesional Madrasah Aliyah dan penyusun soal Asesmen Formatif CBT (Computer Based Test) berbasis HOTS, pemahaman mendalam, dan literasi numerasi.
+Buatlah tepat ${total} butir soal terstruktur untuk ujian CBT berdasarkan BAHAN AJAR MENDALAM berikut.
+
+IDENTITAS UJIAN:
+- Judul / Topik Materi: ${judul || 'Asesmen Formatif Materi'}
+- Mata Pelajaran: ${mapel || '-'}
+- Kelas / Fase: ${kelas || '-'}
+- Pertemuan & Alokasi JP: ${pertemuanJp || '-'}
+- Tujuan Pembelajaran (TP): ${tp || '-'}
+- Tingkat Kesulitan: ${tingkatKesulitan}
+
+BAHAN AJAR MENDALAM (SUMBER UTAMA MATERI JP INI):
+${String(materiText).slice(0, 18000)}
+
+KOMPOSISI WAJIB (HARUS TEPAT JUMLAH & URUTANNYA):
+1. ${cntPg} soal bertipe "pg_tunggal" (Pilihan Ganda Tunggal, tepat 5 opsi: A, B, C, D, E). Isi "kunciTunggal" dengan tepat satu huruf ("A", "B", "C", "D", atau "E").
+2. ${cntPgk} soal bertipe "pg_kompleks" (Pilihan Ganda Kompleks, tepat 5 opsi: A, B, C, D, E, dengan 2 sampai 4 jawaban benar). Akhiri pertanyaan dengan "(Pilih lebih dari satu jawaban yang benar)". Isi "kunciKompleks" dengan array huruf benar, misal ["A","B","C"].
+3. ${cntMatch} soal bertipe "menjodohkan" (4 pasangan per soal). Isi "pasangan" array tepat 4 objek { "id": "P1".."P4", "kiri": "1. ...", "kunciKanan": "A".."D" } dan "pilihanKanan" array tepat 4 objek { "id": "A".."D", "teks": "..." } yang diacak kuncinya (bukan urutan A, B, C, D lurus).
+4. ${cntBs} soal bertipe "benar_salah". Format "pertanyaan" diawali "Tentukan apakah pernyataan berikut BENAR atau SALAH:\n\"...\"". Isi "kunciTunggal" dengan "BENAR" atau "SALAH".
+
+ATURAN KUALITAS SOAL:
+- Seluruh soal wajib akurat dan merujuk langsung pada BAHAN AJAR MENDALAM di atas.
+- Setiap soal memiliki "stimulus" (kutipan kasus, ilustrasi sejarah/kontekstual, data tabel HTML <table class='w-full text-xs border-collapse border border-slate-300 mt-2'>...</table> untuk literasi numerasi/perbandingan jika relevan, atau analisis konsep) dan "pembahasan" yang jelas serta edukatif.
+- Jika materi melibatkan teks Arab, dalil Al-Qur'an, Hadis, atau kosakata Arab, tuliskan berharakat lengkap dibungkus <span class='arab-text font-bold text-slate-900 mx-1'>...</span>.`;
+
+      const response = await generateContentWithRetry(ai, {
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              bankSoal: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    tipe: {
+                      type: Type.STRING,
+                      description: '"pg_tunggal" | "pg_kompleks" | "menjodohkan" | "benar_salah"',
+                    },
+                    stimulus: { type: Type.STRING },
+                    pertanyaan: { type: Type.STRING },
+                    opsi: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          id: { type: Type.STRING },
+                          teks: { type: Type.STRING },
+                        },
+                      },
+                    },
+                    kunciTunggal: { type: Type.STRING },
+                    kunciKompleks: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    pasangan: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          id: { type: Type.STRING },
+                          kiri: { type: Type.STRING },
+                          kunciKanan: { type: Type.STRING },
+                        },
+                      },
+                    },
+                    pilihanKanan: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          id: { type: Type.STRING },
+                          teks: { type: Type.STRING },
+                        },
+                      },
+                    },
+                    pembahasan: { type: Type.STRING },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = parseGeminiJson<{ bankSoal?: Array<Record<string, unknown>> }>(response.text);
+      const rawItems = Array.isArray(parsed.bankSoal) ? parsed.bankSoal : [];
+      if (rawItems.length === 0) {
+        res.status(500).json({ error: 'AI tidak mengembalikan daftar soal CBT. Silakan coba lagi.' });
+        return;
+      }
+
+      const LETTERS = ['A', 'B', 'C', 'D', 'E'];
+      const bankSoal = rawItems.map((item: Record<string, unknown>, idx: number) => {
+        const rawTipe = String(item.tipe || 'pg_tunggal').toLowerCase().trim();
+        const stimulus = String(item.stimulus || '').trim();
+        const pertanyaan = String(item.pertanyaan || `Pertanyaan nomor ${idx + 1}`).trim();
+        const pembahasan = String(item.pembahasan || 'Pembahasan merujuk pada materi bahan ajar.').trim();
+
+        if (rawTipe === 'pg_kompleks') {
+          const rawOpts = Array.isArray(item.opsi) ? item.opsi : [];
+          const opsi = (rawOpts.length >= 2 ? rawOpts : ['A', 'B', 'C', 'D', 'E'].map((l) => ({ id: l, teks: `Pernyataan ${l}` })))
+            .slice(0, 5)
+            .map((o: unknown, oi: number) => {
+              const obj = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
+              return {
+                id: LETTERS[oi] || String(obj.id || LETTERS[oi]).toUpperCase().charAt(0),
+                teks: String(obj.teks || o || `Pernyataan ${LETTERS[oi]}`).trim(),
+              };
+            });
+          const validIds = new Set(opsi.map((o) => o.id));
+          const rawKunci = Array.isArray(item.kunciKompleks)
+            ? item.kunciKompleks.map((k) => String(k).trim().toUpperCase().charAt(0)).filter((k) => validIds.has(k))
+            : [];
+          const kunci = rawKunci.length > 0 ? Array.from(new Set(rawKunci)) : [opsi[0].id, opsi[1]?.id || opsi[0].id];
+          return {
+            nomor: idx + 1,
+            tipe: 'pg_kompleks',
+            stimulus,
+            pertanyaan,
+            opsi,
+            kunci,
+            pembahasan,
+          };
+        }
+
+        if (rawTipe === 'menjodohkan') {
+          const rawKanan = Array.isArray(item.pilihanKanan) ? item.pilihanKanan : [];
+          const pilihanKanan = (rawKanan.length >= 2 ? rawKanan : ['A', 'B', 'C', 'D'].map((l) => ({ id: l, teks: `Pasangan ${l}` })))
+            .slice(0, 6)
+            .map((pk: unknown, pi: number) => {
+              const obj = (pk && typeof pk === 'object' ? pk : {}) as Record<string, unknown>;
+              return {
+                id: LETTERS[pi] || 'A',
+                teks: String(obj.teks || pk || `Pilihan ${LETTERS[pi]}`).trim(),
+              };
+            });
+          const validKananIds = new Set(pilihanKanan.map((p) => p.id));
+          const rawPas = Array.isArray(item.pasangan) ? item.pasangan : [];
+          const pasangan = (rawPas.length >= 2 ? rawPas : pilihanKanan.map((pk, pi) => ({ id: `P${pi + 1}`, kiri: `${pi + 1}. Item ${pi + 1}`, kunciKanan: pk.id })))
+            .slice(0, 6)
+            .map((p: unknown, pi: number) => {
+              const obj = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
+              const kId = String(obj.kunciKanan || '').trim().toUpperCase().charAt(0);
+              return {
+                id: `P${pi + 1}`,
+                kiri: String(obj.kiri || `${pi + 1}. Pernyataan ${pi + 1}`).trim(),
+                kunciKanan: validKananIds.has(kId) ? kId : pilihanKanan[pi % pilihanKanan.length].id,
+              };
+            });
+          return {
+            nomor: idx + 1,
+            tipe: 'menjodohkan',
+            stimulus,
+            pertanyaan,
+            pasangan,
+            pilihanKanan,
+            pembahasan,
+          };
+        }
+
+        if (rawTipe === 'benar_salah') {
+          const rawKunci = String(item.kunciTunggal || 'BENAR').trim().toUpperCase();
+          const kunci = rawKunci.includes('SALAH') ? 'SALAH' : 'BENAR';
+          return {
+            nomor: idx + 1,
+            tipe: 'benar_salah',
+            stimulus,
+            pertanyaan,
+            kunci,
+            pembahasan,
+          };
+        }
+
+        // Default: pg_tunggal
+        const rawOpts = Array.isArray(item.opsi) ? item.opsi : [];
+        const opsi = (rawOpts.length >= 2 ? rawOpts : ['A', 'B', 'C', 'D', 'E'].map((l) => ({ id: l, teks: `Opsi ${l}` })))
+          .slice(0, 5)
+          .map((o: unknown, oi: number) => {
+            const obj = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
+            return {
+              id: LETTERS[oi] || String(obj.id || LETTERS[oi]).toUpperCase().charAt(0),
+              teks: String(obj.teks || o || `Pilihan ${LETTERS[oi]}`).trim(),
+            };
+          });
+        const validIds = new Set(opsi.map((o) => o.id));
+        const rawKey = String(item.kunciTunggal || 'A').trim().toUpperCase().charAt(0);
+        const kunci = validIds.has(rawKey) ? rawKey : opsi[0].id;
+        return {
+          nomor: idx + 1,
+          tipe: 'pg_tunggal',
+          stimulus,
+          pertanyaan,
+          opsi,
+          kunci,
+          pembahasan,
+        };
+      });
+
+      res.json({ bankSoal });
+    } catch (err) {
+      const formatted = formatGeminiError(err, 'Gagal membuat soal CBT HTML dengan Gemini AI.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // Generator Media Pembelajaran Interaktif (JSON Presentasi PowerPoint HTML5/JS)
   app.post('/api/generate-media', async (req, res) => {
     try {

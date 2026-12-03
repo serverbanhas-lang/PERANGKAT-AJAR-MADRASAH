@@ -4,13 +4,16 @@ import {
   BookOpenCheck,
   Check,
   ClipboardPaste,
+  Code2,
   Copy,
   Download,
   ExternalLink,
   Eye,
+  FileCode2,
   FileText,
   Globe,
   Lock,
+  Maximize2,
   MonitorCheck,
   Plus,
   RefreshCw,
@@ -19,6 +22,7 @@ import {
   Trash2,
   Unlock,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   buildQuizExternalPrompt,
@@ -40,6 +44,12 @@ import {
   updateAdminGuruState,
 } from './bridge';
 import type { BahanAjarSource } from './bridge';
+import {
+  buildCbtBankSoalJsonPrompt,
+  buildCbtStandaloneHtml,
+  parseCbtBankSoalJson,
+  type CbtBankSoalItem,
+} from './cbtHtmlTemplate';
 import { StudentQuizView } from './StudentQuizView';
 import type { QuizItem, QuizQuestion, QuizSubmission } from '../types/adminGuru';
 
@@ -132,6 +142,25 @@ export const KuisInteraktifView: React.FC = () => {
   const [canvasMenjodohkan, setCanvasMenjodohkan] = useState<number>(2);
   const [canvasBenarSalah, setCanvasBenarSalah] = useState<number>(3);
 
+  // Generator Kuis CBT HTML (Kerangka Akidah/Madrasah 1-File HTML)
+  const [showCbtGenerator, setShowCbtGenerator] = useState<boolean>(false);
+  const [cbtElemen, setCbtElemen] = useState<string>(() => dynamicTPs[0]?.elemen || 'Materi Pokok');
+  const [cbtPgTunggal, setCbtPgTunggal] = useState<number>(15);
+  const [cbtPgKompleks, setCbtPgKompleks] = useState<number>(5);
+  const [cbtMenjodohkan, setCbtMenjodohkan] = useState<number>(2);
+  const [cbtBenarSalah, setCbtBenarSalah] = useState<number>(3);
+  const [cbtDurasi, setCbtDurasi] = useState<number>(45);
+  const [cbtPinGuru, setCbtPinGuru] = useState<string>('2026');
+  const [cbtBankSoal, setCbtBankSoal] = useState<CbtBankSoalItem[]>([]);
+  const [cbtGenerating, setCbtGenerating] = useState<boolean>(false);
+  const [cbtError, setCbtError] = useState<string | null>(null);
+  const [cbtOutputTab, setCbtOutputTab] = useState<'preview' | 'editor' | 'json'>('preview');
+  const [cbtJsonDraft, setCbtJsonDraft] = useState<string>('');
+  const [cbtJsonError, setCbtJsonError] = useState<string | null>(null);
+  const [cbtShowPrompt, setCbtShowPrompt] = useState<boolean>(false);
+  const [cbtShowImportPanel, setCbtShowImportPanel] = useState<boolean>(false);
+  const [cbtFullscreenPreview, setCbtFullscreenPreview] = useState<boolean>(false);
+
   const [publishing, setPublishing] = useState(false);
   const [fetchingScores, setFetchingScores] = useState(false);
   const [previewCode, setPreviewCode] = useState<string | null>(null);
@@ -160,6 +189,12 @@ export const KuisInteraktifView: React.FC = () => {
       setCustomMateriText(found.plainText);
       setJudulKuis(`Kuis: ${found.judul}`);
       setPertemuanJpLabel(formatPertemuanJpLabel(found));
+      const unitObj = legacy?.units?.find((u) => u.id === unitId);
+      const matchedTp = unitObj?.tpId ? dynamicTPs.find((t) => t.id === unitObj.tpId) : undefined;
+      if (matchedTp) {
+        setSelectedTpKey(matchedTp.key);
+        setCbtElemen(matchedTp.elemen || found.judul);
+      }
     }
   };
 
@@ -171,12 +206,19 @@ export const KuisInteraktifView: React.FC = () => {
       setSelectedMapel(latestMapel[0]);
     }
     const latestSources = getBahanAjarSources(latest);
+    const latestTps = getDynamicTPs(latest);
     const target = latestSources.find((b) => b.unitId === selectedUnitId) || latestSources[0];
     if (target) {
       setSelectedUnitId(target.unitId);
       setCustomMateriText(target.plainText);
       setJudulKuis(`Kuis: ${target.judul}`);
       setPertemuanJpLabel(formatPertemuanJpLabel(target));
+      const unitObj = latest?.units?.find((u) => u.id === target.unitId);
+      const matchedTp = unitObj?.tpId ? latestTps.find((t) => t.id === unitObj.tpId) : undefined;
+      if (matchedTp) {
+        setSelectedTpKey(matchedTp.key);
+        setCbtElemen(matchedTp.elemen || target.judul);
+      }
       api?.toast(`Materi "${target.judul}" berhasil ditarik ulang dari database.`);
     } else {
       api?.toast('Belum ada data materi pada menu ATP & Bahan Ajar Mendalam.');
@@ -262,6 +304,94 @@ export const KuisInteraktifView: React.FC = () => {
     selectedSource,
     selectedTpKey,
   ]);
+
+  const cbtMetadata = useMemo(() => {
+    const kelasObj = adminState.classes.find((c) => c.id === selectedKelasId);
+    const tingkat = kelasObj?.tingkat || '11';
+    const tingkatLabel = tingkat === '10' ? 'X' : tingkat === '12' ? 'XII' : 'XI';
+    const faseLabel = tingkat === '10' ? 'Fase E' : 'Fase F';
+    const sameLevelClasses = kelasObj
+      ? adminState.classes.filter((c) => c.tingkat === kelasObj.tingkat).map((c) => c.nama)
+      : adminState.classes.map((c) => c.nama);
+    const tpObj = dynamicTPs.find((t) => t.key === selectedTpKey);
+    const smtLabel = selectedSource ? (selectedSource.smt === 2 ? 'Genap' : 'Ganjil') : legacy?.identitas?.semester || 'Ganjil';
+    const alokasiJp = selectedSource
+      ? `${selectedSource.jp} JP (${pertemuanJpLabel})`
+      : pertemuanJpLabel || '2 JP';
+    return {
+      namaSekolah: legacy?.identitas?.namaSekolah || 'MAS BANU HASYIM',
+      tahunPelajaran: legacy?.identitas?.tahun || '2026 - 2027',
+      semester: smtLabel,
+      mapel: selectedMapel,
+      elemen: cbtElemen || tpObj?.elemen || selectedSource?.judul || 'Materi Pokok',
+      tingkatLabel,
+      faseLabel,
+      alokasiJp,
+      judulTopik: judulKuis.replace(/^Kuis:\s*/i, '').trim() || selectedSource?.judul || 'Asesmen Formatif',
+      tujuanPembelajaran: selectedSource?.tpLabel || tpObj?.fullText || '-',
+      daftarKelas: sameLevelClasses.length > 0 ? sameLevelClasses : [`${tingkatLabel} - A`, `${tingkatLabel} - B`],
+    };
+  }, [
+    adminState.classes,
+    cbtElemen,
+    dynamicTPs,
+    judulKuis,
+    legacy?.identitas?.namaSekolah,
+    legacy?.identitas?.semester,
+    legacy?.identitas?.tahun,
+    pertemuanJpLabel,
+    selectedKelasId,
+    selectedMapel,
+    selectedSource,
+    selectedTpKey,
+  ]);
+
+  const cbtBankSoalPrompt = useMemo(
+    () =>
+      buildCbtBankSoalJsonPrompt({
+        materiText: customMateriText,
+        judul: cbtMetadata.judulTopik,
+        mapel: cbtMetadata.mapel,
+        kelas: `${cbtMetadata.tingkatLabel} (${cbtMetadata.faseLabel})`,
+        pertemuanJp: pertemuanJpLabel,
+        tp: cbtMetadata.tujuanPembelajaran,
+        jumlahPgTunggal: cbtPgTunggal,
+        jumlahPgKompleks: cbtPgKompleks,
+        jumlahMenjodohkan: cbtMenjodohkan,
+        jumlahBenarSalah: cbtBenarSalah,
+        tingkatKesulitan: kesulitan,
+      }),
+    [
+      cbtBenarSalah,
+      cbtMenjodohkan,
+      cbtMetadata,
+      cbtPgKompleks,
+      cbtPgTunggal,
+      customMateriText,
+      kesulitan,
+      pertemuanJpLabel,
+    ]
+  );
+
+  const generatedCbtHtml = useMemo(() => {
+    if (cbtBankSoal.length === 0) return '';
+    return buildCbtStandaloneHtml({
+      namaSekolah: cbtMetadata.namaSekolah,
+      tahunPelajaran: cbtMetadata.tahunPelajaran,
+      semester: cbtMetadata.semester,
+      mapel: cbtMetadata.mapel,
+      elemen: cbtMetadata.elemen,
+      tingkatLabel: cbtMetadata.tingkatLabel,
+      faseLabel: cbtMetadata.faseLabel,
+      alokasiJp: cbtMetadata.alokasiJp,
+      judulTopik: cbtMetadata.judulTopik,
+      tujuanPembelajaran: cbtMetadata.tujuanPembelajaran,
+      pinGuru: cbtPinGuru,
+      durasiMenit: cbtDurasi,
+      daftarKelas: cbtMetadata.daftarKelas,
+      bankSoal: cbtBankSoal,
+    });
+  }, [cbtBankSoal, cbtDurasi, cbtMetadata, cbtPinGuru]);
 
   const saveQuizWithQuestions = (
     questions: QuizQuestion[],
@@ -445,7 +575,148 @@ export const KuisInteraktifView: React.FC = () => {
     }
   };
 
+  const handleGenerateCbtHtml = async () => {
+    setCbtError(null);
+    if (!customMateriText.trim()) {
+      const msg = 'Pilih Bahan Ajar Mendalam atau isi teks materi JP terlebih dahulu.';
+      setCbtError(msg);
+      api?.toast(msg);
+      return;
+    }
+    const totalReq = cbtPgTunggal + cbtPgKompleks + cbtMenjodohkan + cbtBenarSalah;
+    if (totalReq <= 0) {
+      const msg = 'Minimal harus ada 1 soal pada komposisi CBT.';
+      setCbtError(msg);
+      api?.toast(msg);
+      return;
+    }
+    setCbtGenerating(true);
+    try {
+      const res = await fetch('/api/generate-cbt-quiz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          materiText: customMateriText,
+          judul: cbtMetadata.judulTopik,
+          mapel: cbtMetadata.mapel,
+          kelas: `${cbtMetadata.tingkatLabel} (${cbtMetadata.faseLabel})`,
+          pertemuanJp: pertemuanJpLabel,
+          tp: cbtMetadata.tujuanPembelajaran,
+          jumlahPgTunggal: cbtPgTunggal,
+          jumlahPgKompleks: cbtPgKompleks,
+          jumlahMenjodohkan: cbtMenjodohkan,
+          jumlahBenarSalah: cbtBenarSalah,
+          tingkatKesulitan: kesulitan,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Gagal men-generate CBT HTML (HTTP ${res.status})`);
+      }
+      const bankSoal: CbtBankSoalItem[] = Array.isArray(data.bankSoal) ? data.bankSoal : [];
+      if (bankSoal.length === 0) {
+        throw new Error('AI tidak menghasilkan soal CBT. Coba ulangi.');
+      }
+      setCbtBankSoal(bankSoal);
+      setCbtJsonDraft(JSON.stringify({ bankSoal }, null, 2));
+      setCbtJsonError(null);
+      setCbtOutputTab('preview');
+      api?.toast(`Kuis CBT HTML (${bankSoal.length} soal) berhasil dibuat dari Bahan Ajar!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuat kuis CBT HTML.';
+      setCbtError(msg);
+      api?.toast(msg);
+    } finally {
+      setCbtGenerating(false);
+    }
+  };
+
+  const handleDownloadCbtHtml = () => {
+    if (!generatedCbtHtml) return;
+    const blob = new Blob([generatedCbtHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const cleanMapel = cbtMetadata.mapel.replace(/[^A-Za-z0-9_-]/g, '_');
+    const cleanTopik = cbtMetadata.judulTopik.slice(0, 32).replace(/[^A-Za-z0-9_-]/g, '_');
+    a.href = url;
+    a.download = `CBT_${cleanMapel}_${cbtMetadata.tingkatLabel}_${cleanTopik}.html`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      a.remove();
+    }, 300);
+    api?.toast('File CBT HTML lengkap (.html) berhasil diunduh! Siap dibagikan ke siswa.');
+  };
+
+  const handleCopyCbtHtml = async () => {
+    if (!generatedCbtHtml) return;
+    const ok = await copyTextToClipboard(generatedCbtHtml);
+    api?.toast(
+      ok
+        ? 'Kode lengkap CBT HTML tersalin! Bisa ditempel ke editor/hosting atau file .html.'
+        : 'Gagal menyalin otomatis. Gunakan tombol Unduh File CBT (.html).'
+    );
+  };
+
+  const handleCopyCbtPrompt = async () => {
+    if (!customMateriText.trim()) {
+      api?.toast('Pilih Bahan Ajar Mendalam atau isi teks materi terlebih dahulu.');
+      return;
+    }
+    const ok = await copyTextToClipboard(cbtBankSoalPrompt);
+    if (ok) {
+      api?.toast('Prompt JSON BANK_SOAL tersalin! Tempel hasil JSON-nya ke tab Impor JSON CBT.');
+    } else {
+      setCbtShowPrompt(true);
+      api?.toast('Salin prompt dari kotak pratinjau di bawah.');
+    }
+  };
+
+  const handleApplyCbtJson = () => {
+    setCbtJsonError(null);
+    try {
+      const parsed = parseCbtBankSoalJson(cbtJsonDraft);
+      setCbtBankSoal(parsed);
+      setCbtOutputTab('preview');
+      api?.toast(`${parsed.length} soal CBT berhasil dimuat ke template HTML!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Format JSON BANK_SOAL tidak valid.';
+      setCbtJsonError(msg);
+      api?.toast(msg);
+    }
+  };
+
+  const handleUploadCbtJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setCbtJsonDraft(text);
+      const parsed = parseCbtBankSoalJson(text);
+      setCbtBankSoal(parsed);
+      setCbtJsonError(null);
+      setCbtOutputTab('preview');
+      api?.toast(`File JSON (${parsed.length} soal) berhasil dimuat ke template CBT HTML!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membaca file JSON BANK_SOAL.';
+      setCbtJsonError(msg);
+      api?.toast(msg);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleUpdateCbtQuestion = (nomor: number, patch: Partial<CbtBankSoalItem>) => {
+    setCbtBankSoal((prev) => {
+      const next = prev.map((item) => (item.nomor === nomor ? { ...item, ...patch } : item));
+      setCbtJsonDraft(JSON.stringify({ bankSoal: next }, null, 2));
+      return next;
+    });
+  };
+
   const handleCreateBlankQuiz = () => {
+    setShowCbtGenerator(false);
     const kelasObj = adminState.classes.find((c) => c.id === selectedKelasId);
     const tpObj = dynamicTPs.find((t) => t.key === selectedTpKey);
     const newId = createUid('quiz');
@@ -774,18 +1045,31 @@ export const KuisInteraktifView: React.FC = () => {
 
   return (
     <div className="max-w-[1200px] mx-auto space-y-4">
-      {/* Panel 1: Generator Soal AI / Salin Prompt + Tempel JSON dari Bahan Ajar Mendalam */}
+      {/* Panel 1: Generator Soal AI / Salin Prompt + Tempel JSON / Generator Kuis CBT HTML */}
       <div className="panel noprint !max-w-none">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e9e4d4] pb-3 mb-4">
           <div>
             <h2 className="!border-0 !pb-0 !mb-1">
-              Kuis Interaktif (AI, Salin JSON &amp; CBT Gemini Canvas)
+              {showCbtGenerator
+                ? 'Generator Kuis CBT HTML (Dari Bahan Ajar Mendalam per JP)'
+                : 'Kuis Interaktif (AI, Salin JSON & CBT Gemini Canvas)'}
             </h2>
             <p className="hint !mb-0">
-              Tarik materi langsung dari <b>Bahan Ajar Mendalam / Pertemuan JP</b>, lalu pilih{' '}
-              <b>Cara 1 (Generate AI)</b>, <b>Cara 2 (Salin Prompt JSON)</b>, atau{' '}
-              <b>Cara 3 (Salin Prompt CBT Gemini Canvas)</b> agar kuis CBT langsung jadi &amp; siap
-              dibagikan ke siswa.
+              {showCbtGenerator ? (
+                <>
+                  Susun otomatis <b>1 file web CBT HTML lengkap</b> dari{' '}
+                  <b>Bahan Ajar Mendalam tiap JP</b> dengan kerangka resmi madrasah (PG Tunggal, PG
+                  Kompleks, Menjodohkan, Benar/Salah, Kunci &amp; Pembahasan, Refleksi, serta Dasbor
+                  Guru ber-PIN).
+                </>
+              ) : (
+                <>
+                  Tarik materi langsung dari <b>Bahan Ajar Mendalam / Pertemuan JP</b>, lalu pilih{' '}
+                  <b>Cara 1 (Generate AI)</b>, <b>Cara 2 (Salin Prompt JSON)</b>,{' '}
+                  <b>Cara 3 (Salin Prompt CBT Gemini Canvas)</b>, atau gunakan menu{' '}
+                  <b>Generator Kuis</b> di kanan atas untuk langsung menghasilkan file CBT HTML.
+                </>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -797,9 +1081,312 @@ export const KuisInteraktifView: React.FC = () => {
               <Plus className="w-4 h-4" />
               Buat Kuis Manual
             </button>
+            <button
+              type="button"
+              className={`btn sm ${showCbtGenerator ? 'primary' : ''}`}
+              onClick={() => setShowCbtGenerator((v) => !v)}
+            >
+              <FileCode2 className="w-4 h-4" />
+              {showCbtGenerator ? 'Kembali ke Kuis Reguler' : 'Generator Kuis'}
+            </button>
           </div>
         </div>
 
+        {showCbtGenerator ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-5 space-y-3">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="f !mb-0">Sumber Bahan Ajar Mendalam tiap JP</label>
+                    {selectedSource && (
+                      <span className={`badge ${selectedSource.hasDeepBahanAjar ? '' : 'hots'}`}>
+                        {selectedSource.hasDeepBahanAjar ? '✓ Materi Mendalam' : 'Ringkasan'}
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    className="in"
+                    value={selectedUnitId}
+                    onChange={(e) => handleSelectBahanSource(e.target.value)}
+                  >
+                    {bahanSources.length === 0 && (
+                      <option value="">(Belum ada pertemuan — tempel teks materi di bawah)</option>
+                    )}
+                    {bahanSources.map((b) => (
+                      <option key={b.unitId} value={b.unitId}>
+                        Pertemuan {b.meetingNumber} (Smt {b.smt} · {b.jp} JP): {b.judul}{' '}
+                        {b.hasDeepBahanAjar ? '✓ Materi Mendalam' : b.hasDeepContent ? '(Konten)' : '(Ringkas)'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="f">Isi Teks Bahan Ajar Mendalam (Sumber Utama Soal CBT)</label>
+                  <textarea
+                    rows={10}
+                    className="in text-xs leading-relaxed"
+                    placeholder="Pilih pertemuan JP di atas atau tempel teks bahan ajar mendalam di sini..."
+                    value={customMateriText}
+                    onChange={(e) => setCustomMateriText(e.target.value)}
+                  />
+                </div>
+
+                <div className="text-[11.5px] text-[#0b3c32] bg-[#e7f5ef] border border-[#8ac5b2] rounded-lg p-3 leading-relaxed">
+                  <b>Kerangka CBT HTML Madrasah:</b> Header hijau zamrud ({cbtMetadata.namaSekolah}),
+                  Kisi-kisi &amp; TP otomatis, Login Siswa &amp; Kisi-kisi 4 tipe soal (HOTS &amp;
+                  literasi numerasi), font Arab Amiri RTL berharakat, tombol <b>Kunci Jawaban</b> +
+                  afirmasi pembahasan, Refleksi Pembelajaran wajib, serta <b>Dasbor Guru ber-PIN</b>{' '}
+                  (ekspor CSV &amp; cetak laporan).
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="f">Judul / Topik Materi</label>
+                    <input
+                      className="in"
+                      value={judulKuis}
+                      onChange={(e) => setJudulKuis(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="f">Mata Pelajaran</label>
+                    <select
+                      className="in"
+                      value={selectedMapel}
+                      onChange={(e) => setSelectedMapel(e.target.value)}
+                    >
+                      {mapelList.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="f">Kelas / Fase Sasaran</label>
+                    <select
+                      className="in"
+                      value={selectedKelasId}
+                      onChange={(e) => setSelectedKelasId(e.target.value)}
+                    >
+                      {adminState.classes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Kelas {c.tingkat} — {c.nama}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="f">Elemen / Bab Materi</label>
+                    <input
+                      className="in"
+                      placeholder="Contoh: Akhlak / Fiqih Muamalah / Qira'ah"
+                      value={cbtElemen}
+                      onChange={(e) => setCbtElemen(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="f">Pertemuan &amp; Alokasi JP</label>
+                    <input
+                      className="in"
+                      value={pertemuanJpLabel}
+                      onChange={(e) => setPertemuanJpLabel(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="f">Tujuan Pembelajaran (TP)</label>
+                    <select
+                      className="in"
+                      value={selectedTpKey}
+                      onChange={(e) => {
+                        const key = e.target.value;
+                        setSelectedTpKey(key);
+                        const tp = dynamicTPs.find((t) => t.key === key);
+                        if (tp?.elemen) setCbtElemen(tp.elemen);
+                      }}
+                    >
+                      {dynamicTPs.map((tp) => (
+                        <option key={tp.key} value={tp.key}>
+                          {tp.shortLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 bg-[#f8faf5] border border-[#d9e2d9] rounded-xl p-3">
+                  <div>
+                    <label className="f !text-[11px]">PG Tunggal</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      className="in !py-1.5 text-xs"
+                      value={cbtPgTunggal}
+                      onChange={(e) => setCbtPgTunggal(Math.max(0, Number(e.target.value)))}
+                    />
+                  </div>
+                  <div>
+                    <label className="f !text-[11px]">PG Kompleks</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={15}
+                      className="in !py-1.5 text-xs"
+                      value={cbtPgKompleks}
+                      onChange={(e) => setCbtPgKompleks(Math.max(0, Number(e.target.value)))}
+                    />
+                  </div>
+                  <div>
+                    <label className="f !text-[11px]">Menjodohkan</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      className="in !py-1.5 text-xs"
+                      value={cbtMenjodohkan}
+                      onChange={(e) => setCbtMenjodohkan(Math.max(0, Number(e.target.value)))}
+                    />
+                  </div>
+                  <div>
+                    <label className="f !text-[11px]">Benar/Salah</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={15}
+                      className="in !py-1.5 text-xs"
+                      value={cbtBenarSalah}
+                      onChange={(e) => setCbtBenarSalah(Math.max(0, Number(e.target.value)))}
+                    />
+                  </div>
+                  <div>
+                    <label className="f !text-[11px]">Durasi (Mnt)</label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={180}
+                      className="in !py-1.5 text-xs"
+                      value={cbtDurasi}
+                      onChange={(e) => setCbtDurasi(Math.max(5, Number(e.target.value)))}
+                    />
+                  </div>
+                  <div>
+                    <label className="f !text-[11px]">PIN Guru</label>
+                    <input
+                      type="text"
+                      className="in !py-1.5 text-xs font-mono"
+                      value={cbtPinGuru}
+                      onChange={(e) => setCbtPinGuru(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#bcd6d2] bg-[#eaf5f3] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-[#0b3c32]">
+                      <b>Total Komposisi:</b>{' '}
+                      {cbtPgTunggal + cbtPgKompleks + cbtMenjodohkan + cbtBenarSalah} Soal · Kelas{' '}
+                      {cbtMetadata.tingkatLabel} ({cbtMetadata.faseLabel}) · Smt {cbtMetadata.semester}
+                      <div className="text-[11px] text-[#315449] mt-0.5">
+                        Dropdown Kelas CBT: {cbtMetadata.daftarKelas.join(', ')}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={cbtGenerating}
+                        onClick={handleGenerateCbtHtml}
+                        className="btn primary"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        {cbtGenerating
+                          ? 'Menyusun CBT HTML dengan AI...'
+                          : 'Generate Kuis CBT HTML Sekarang'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => setCbtShowImportPanel((v) => !v)}
+                      >
+                        <Code2 className="w-3.5 h-3.5" />
+                        {cbtShowImportPanel ? 'Tutup Opsi JSON Manual' : 'Opsi Prompt / Tempel JSON'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {cbtError && (
+                    <div className="p-2.5 rounded-lg bg-[#fbeeed] border border-[#e3b9b6] text-xs text-[#8a1c16] flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{cbtError}</span>
+                    </div>
+                  )}
+
+                  {cbtShowImportPanel && (
+                    <div className="p-3 rounded-lg bg-white border border-[#bcd6d2] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0b3c32]">
+                          Alternatif Manual: Salin Prompt BANK_SOAL atau Tempel JSON Soal
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button type="button" className="btn sm" onClick={handleCopyCbtPrompt}>
+                            <Copy className="w-3.5 h-3.5" /> Salin Prompt JSON
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            onClick={() => setCbtShowPrompt((v) => !v)}
+                          >
+                            <FileText className="w-3.5 h-3.5" />{' '}
+                            {cbtShowPrompt ? 'Sembunyikan Prompt' : 'Lihat Prompt'}
+                          </button>
+                          <label className="btn sm cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" /> Unggah .json
+                            <input
+                              type="file"
+                              accept=".json,application/json"
+                              className="hidden"
+                              onChange={handleUploadCbtJsonFile}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                      {cbtShowPrompt && (
+                        <textarea
+                          readOnly
+                          rows={6}
+                          className="in text-[11px] font-mono bg-[#f8faf5]"
+                          value={cbtBankSoalPrompt}
+                        />
+                      )}
+                      <textarea
+                        rows={5}
+                        className="in text-xs font-mono"
+                        placeholder='Tempel JSON { "bankSoal": [...] } di sini lalu klik Terapkan ke Template CBT HTML...'
+                        value={cbtJsonDraft}
+                        onChange={(e) => {
+                          setCbtJsonDraft(e.target.value);
+                          if (cbtJsonError) setCbtJsonError(null);
+                        }}
+                      />
+                      {cbtJsonError && (
+                        <div className="text-xs text-[#8a1c16]">{cbtJsonError}</div>
+                      )}
+                      <div className="flex justify-end">
+                        <button type="button" className="btn primary sm" onClick={handleApplyCbtJson}>
+                          <ClipboardPaste className="w-3.5 h-3.5" /> Terapkan JSON ke Template CBT HTML
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div className="lg:col-span-5 space-y-3">
             <div>
@@ -1261,10 +1848,307 @@ export const KuisInteraktifView: React.FC = () => {
             </div>
           </div>
         </div>
+        )}
       </div>
 
+      {/* Hasil Generator CBT HTML Standalone */}
+      {showCbtGenerator && cbtBankSoal.length > 0 && (
+        <div className="panel noprint !max-w-none space-y-4 border-l-4 border-l-[#047857]">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e9e4d4] pb-3">
+            <div>
+              <h2 className="!border-0 !pb-0 !mb-1">
+                Output CBT HTML Siap Pakai ({cbtBankSoal.length} Soal · {cbtMetadata.mapel})
+              </h2>
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                <span className="badge">{cbtMetadata.tingkatLabel} ({cbtMetadata.faseLabel})</span>
+                <span className="badge">{cbtMetadata.alokasiJp}</span>
+                <span className="badge hots">PIN Guru: {cbtPinGuru || '2026'}</span>
+                <span className="badge">Durasi: {cbtDurasi} Menit</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn primary" onClick={handleDownloadCbtHtml}>
+                <Download className="w-4 h-4" /> Unduh File CBT (.html)
+              </button>
+              <button type="button" className="btn sm" onClick={handleCopyCbtHtml}>
+                <Copy className="w-3.5 h-3.5" /> Salin Kode HTML Lengkap
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setCbtFullscreenPreview(true)}
+              >
+                <Maximize2 className="w-3.5 h-3.5" /> Pratinjau Layar Penuh
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 border-b border-[#e9e4d4] pb-2.5">
+            <button
+              type="button"
+              className={`btn sm ${cbtOutputTab === 'preview' ? 'primary' : ''}`}
+              onClick={() => setCbtOutputTab('preview')}
+            >
+              <Eye className="w-3.5 h-3.5" /> Pratinjau Interaktif CBT
+            </button>
+            <button
+              type="button"
+              className={`btn sm ${cbtOutputTab === 'editor' ? 'primary' : ''}`}
+              onClick={() => setCbtOutputTab('editor')}
+            >
+              <FileText className="w-3.5 h-3.5" /> Edit Butir Soal ({cbtBankSoal.length})
+            </button>
+            <button
+              type="button"
+              className={`btn sm ${cbtOutputTab === 'json' ? 'primary' : ''}`}
+              onClick={() => setCbtOutputTab('json')}
+            >
+              <Code2 className="w-3.5 h-3.5" /> Kode JSON BANK_SOAL
+            </button>
+          </div>
+
+          {cbtOutputTab === 'preview' && (
+            <iframe
+              title="Pratinjau Aplikasi CBT HTML"
+              srcDoc={generatedCbtHtml}
+              className="w-full h-[760px] rounded-xl border border-[#bcd6d2] bg-white shadow-sm"
+            />
+          )}
+
+          {cbtOutputTab === 'editor' && (
+            <div className="space-y-3 max-h-[760px] overflow-y-auto pr-1">
+              {cbtBankSoal.map((q) => (
+                <div
+                  key={q.nomor}
+                  className="p-4 rounded-xl border border-[#d9e2d9] bg-[#fffdf8] space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-[#0b3c32]">Soal No. {q.nomor}</span>
+                      <span className="badge">
+                        {q.tipe === 'pg_tunggal'
+                          ? 'PG Tunggal'
+                          : q.tipe === 'pg_kompleks'
+                            ? 'PG Kompleks'
+                            : q.tipe === 'menjodohkan'
+                              ? 'Menjodohkan'
+                              : 'Benar / Salah'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="f !text-[11px]">Stimulus / Konteks (mendukung tag HTML &amp; Arab)</label>
+                    <textarea
+                      rows={2}
+                      className="in text-xs"
+                      value={q.stimulus}
+                      onChange={(e) => handleUpdateCbtQuestion(q.nomor, { stimulus: e.target.value })}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="f !text-[11px]">Pertanyaan</label>
+                    <textarea
+                      rows={2}
+                      className="in text-sm"
+                      value={q.pertanyaan}
+                      onChange={(e) => handleUpdateCbtQuestion(q.nomor, { pertanyaan: e.target.value })}
+                    />
+                  </div>
+
+                  {(q.tipe === 'pg_tunggal' || q.tipe === 'pg_kompleks') && q.opsi && (
+                    <div className="space-y-1.5">
+                      {q.opsi.map((opt, oi) => {
+                        const isChecked =
+                          q.tipe === 'pg_tunggal'
+                            ? q.kunci === opt.id
+                            : Array.isArray(q.kunci) && q.kunci.includes(opt.id);
+                        return (
+                          <div key={opt.id} className="flex items-center gap-2">
+                            <input
+                              type={q.tipe === 'pg_tunggal' ? 'radio' : 'checkbox'}
+                              name={`cbt_ans_${q.nomor}`}
+                              className="accent-[#047857]"
+                              checked={isChecked}
+                              onChange={() => {
+                                if (q.tipe === 'pg_tunggal') {
+                                  handleUpdateCbtQuestion(q.nomor, { kunci: opt.id });
+                                } else {
+                                  const curr = Array.isArray(q.kunci) ? q.kunci : [];
+                                  const next = curr.includes(opt.id)
+                                    ? curr.filter((k) => k !== opt.id)
+                                    : [...curr, opt.id];
+                                  handleUpdateCbtQuestion(q.nomor, {
+                                    kunci: next.length ? next : [opt.id],
+                                  });
+                                }
+                              }}
+                              title="Tandai sebagai kunci jawaban"
+                            />
+                            <span className="text-xs font-bold w-5">{opt.id}.</span>
+                            <input
+                              className="in text-xs !py-1"
+                              value={opt.teks}
+                              onChange={(e) => {
+                                const nextOpsi = [...(q.opsi || [])];
+                                nextOpsi[oi] = { ...opt, teks: e.target.value };
+                                handleUpdateCbtQuestion(q.nomor, { opsi: nextOpsi });
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {q.tipe === 'benar_salah' && (
+                    <div className="flex items-center gap-4 text-xs">
+                      <span className="font-semibold text-[#0b3c32]">Kunci Jawaban:</span>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name={`cbt_bs_${q.nomor}`}
+                          checked={q.kunci === 'BENAR'}
+                          onChange={() => handleUpdateCbtQuestion(q.nomor, { kunci: 'BENAR' })}
+                        />
+                        BENAR
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name={`cbt_bs_${q.nomor}`}
+                          checked={q.kunci === 'SALAH'}
+                          onChange={() => handleUpdateCbtQuestion(q.nomor, { kunci: 'SALAH' })}
+                        />
+                        SALAH
+                      </label>
+                    </div>
+                  )}
+
+                  {q.tipe === 'menjodohkan' && q.pasangan && q.pilihanKanan && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                      <div className="space-y-1.5">
+                        <div className="font-bold text-[#0b3c32]">Pernyataan Kiri &amp; Kunci:</div>
+                        {q.pasangan.map((p, pi) => (
+                          <div key={p.id} className="flex items-center gap-1.5">
+                            <input
+                              className="in text-xs !py-1"
+                              value={p.kiri}
+                              onChange={(e) => {
+                                const nextPas = [...(q.pasangan || [])];
+                                nextPas[pi] = { ...p, kiri: e.target.value };
+                                handleUpdateCbtQuestion(q.nomor, { pasangan: nextPas });
+                              }}
+                            />
+                            <select
+                              className="in !w-16 text-xs !py-1 font-bold"
+                              value={p.kunciKanan}
+                              onChange={(e) => {
+                                const nextPas = [...(q.pasangan || [])];
+                                nextPas[pi] = { ...p, kunciKanan: e.target.value };
+                                handleUpdateCbtQuestion(q.nomor, { pasangan: nextPas });
+                              }}
+                            >
+                              {q.pilihanKanan?.map((pk) => (
+                                <option key={pk.id} value={pk.id}>
+                                  {pk.id}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="font-bold text-[#0b3c32]">Pilihan Kanan:</div>
+                        {q.pilihanKanan.map((pk, pki) => (
+                          <div key={pk.id} className="flex items-center gap-1.5">
+                            <span className="font-bold w-5">{pk.id}.</span>
+                            <input
+                              className="in text-xs !py-1"
+                              value={pk.teks}
+                              onChange={(e) => {
+                                const nextKanan = [...(q.pilihanKanan || [])];
+                                nextKanan[pki] = { ...pk, teks: e.target.value };
+                                handleUpdateCbtQuestion(q.nomor, { pilihanKanan: nextKanan });
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="f !text-[11px]">Pembahasan Afirmasi</label>
+                    <input
+                      className="in text-xs !py-1.5"
+                      value={q.pembahasan}
+                      onChange={(e) =>
+                        handleUpdateCbtQuestion(q.nomor, { pembahasan: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {cbtOutputTab === 'json' && (
+            <div className="space-y-2.5">
+              <textarea
+                rows={16}
+                className="in text-xs font-mono"
+                value={cbtJsonDraft}
+                onChange={(e) => {
+                  setCbtJsonDraft(e.target.value);
+                  if (cbtJsonError) setCbtJsonError(null);
+                }}
+              />
+              {cbtJsonError && <div className="text-xs text-[#8a1c16]">{cbtJsonError}</div>}
+              <div className="flex justify-end">
+                <button type="button" className="btn primary sm" onClick={handleApplyCbtJson}>
+                  <Check className="w-3.5 h-3.5" /> Perbarui Pratinjau dari JSON
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {cbtFullscreenPreview && generatedCbtHtml && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex flex-col p-3 sm:p-5">
+          <div className="flex items-center justify-between bg-[#064e3b] text-white px-4 py-2.5 rounded-t-xl">
+            <span className="font-bold text-sm">
+              Pratinjau Layar Penuh CBT HTML — {cbtMetadata.mapel} ({cbtMetadata.tingkatLabel})
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="btn sm !bg-amber-400 !text-slate-900 !border-amber-300"
+                onClick={handleDownloadCbtHtml}
+              >
+                <Download className="w-3.5 h-3.5" /> Unduh .html
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setCbtFullscreenPreview(false)}
+              >
+                <X className="w-4 h-4" /> Tutup
+              </button>
+            </div>
+          </div>
+          <iframe
+            title="Pratinjau Layar Penuh CBT HTML"
+            srcDoc={generatedCbtHtml}
+            className="w-full flex-1 bg-white rounded-b-xl border-0"
+          />
+        </div>
+      )}
+
       {/* Daftar Kuis Tersimpan */}
-      {adminState.quizzes.length > 0 && (
+      {!showCbtGenerator && adminState.quizzes.length > 0 && (
         <div className="panel noprint !max-w-none">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="!border-0 !pb-0 !mb-0">Daftar Kuis ({adminState.quizzes.length})</h2>
@@ -1302,7 +2186,7 @@ export const KuisInteraktifView: React.FC = () => {
       )}
 
       {/* Workspace Editor, Publikasi Link & Rekap Skor Kuis Terpilih */}
-      {activeQuiz && (
+      {!showCbtGenerator && activeQuiz && (
         <div className="space-y-4">
           {/* Panel Publikasi & Link Siswa */}
           <div className="panel noprint !max-w-none border-l-4 border-l-[#c7a45b]">

@@ -1,0 +1,2184 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CBT Akidah Akhlak XI/F - MAS BANU HASYIM</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- FontAwesome CDN untuk Ikon -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  
+  <!-- Google Fonts: Inter & Amiri (untuk teks Arab berharakat jika diperlukan) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            arabic: ['Amiri', 'serif'],
+          },
+          colors: {
+            madrasah: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f1f5f9;
+      color: #1e293b;
+    }
+    .arab-text {
+      font-family: 'Amiri', serif;
+      direction: rtl;
+      unicode-bidi: isolate;
+      font-size: 1.45rem;
+      line-height: 2.2;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* Pengaturan Cetak Rekap Guru */
+    @media print {
+      body * { visibility: hidden; }
+      #print-area, #print-area * { visibility: visible; }
+      #print-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white !important;
+        padding: 10px;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- KONFIGURASI GURU (MUDAH DIEDIT OLEH GURU MATA PELAJARAN)              -->
+  <!-- ===================================================================== -->
+  <script>
+    const KONFIGURASI_UJIAN = {
+      // Ubah PIN berikut untuk mengakses Dasbor Guru (Default: 2026)
+      PIN_GURU: "2026",
+      
+      // Ubah durasi pengerjaan dalam satuan MENIT (Default: 45 menit)
+      DURASI_MENIT: 45,
+      
+      // Daftar Rombongan Belajar Kelas XI yang tersedia pada dropdown
+      DAFTAR_KELAS: ["XI - A", "XI - B", "XI - C", "XI - D"],
+      
+      // Kunci penyimpanan LocalStorage (Ubah jika membuat sesi ujian baru agar data tidak bercampur)
+      STORAGE_KEY_PROGRES: "cbt_banuhasyim_aa_xi_ganjil_2026_progres",
+      STORAGE_KEY_REKAP: "cbt_banuhasyim_aa_xi_ganjil_2026_rekap"
+    };
+  </script>
+
+  <!-- PERINGATAN KOMPATIBILITAS BROWSER -->
+  <noscript>
+    <div class="bg-red-600 text-white p-4 text-center font-bold">
+      Browser Anda menonaktifkan JavaScript. Aplikasi CBT ini memerlukan JavaScript aktif untuk berjalan.
+    </div>
+  </noscript>
+  <div id="storage-warning" class="hidden bg-amber-600 text-white px-4 py-2 text-xs text-center font-medium">
+    <i class="fa-solid fa-triangle-exclamation mr-1"></i> Penyimpanan lokal browser (LocalStorage) dibatasi atau tidak didukung. Progres ujian tidak akan tersimpan jika halaman dimuat ulang.
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- A. HEADER APLIKASI                                                    -->
+  <!-- ===================================================================== -->
+  <header class="bg-madrasah-900 text-white shadow-md sticky top-0 z-40 no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Identitas Madrasah & Mapel -->
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-madrasah-700 border border-madrasah-500 flex items-center justify-center shadow-inner shrink-0">
+          <i class="fa-solid fa-graduation-cap text-xl text-emerald-200"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="font-extrabold text-base sm:text-lg tracking-wide leading-tight">MAS BANU HASYIM</h1>
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-950/80 text-emerald-300 border border-emerald-700">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              Mode Lokal • Siap
+            </span>
+          </div>
+          <p class="text-xs sm:text-sm text-emerald-100/90 font-medium">
+            CBT AKIDAH AKHLAK • KELAS XI / FASE F (GANJIL 2026–2027)
+          </p>
+        </div>
+      </div>
+
+      <!-- Tombol Dasbor Guru -->
+      <div class="flex items-center gap-2">
+        <button id="btn-buka-guru" type="button" class="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 active:bg-white/25 border border-white/20 text-xs sm:text-sm font-semibold transition flex items-center gap-2">
+          <i class="fa-solid fa-chalkboard-user text-emerald-300"></i>
+          <span>Dasbor Guru</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- KONTEN UTAMA -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+
+    <!-- =================================================================== -->
+    <!-- B. HALAMAN LOGIN SISWA & INFORMASI UJIAN                            -->
+    <!-- =================================================================== -->
+    <section id="view-login" class="max-w-4xl mx-auto">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        <!-- Kartu Identitas & Kisi-Kisi Ujian (Kiri) -->
+        <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="bg-gradient-to-r from-madrasah-800 to-madrasah-700 px-6 py-4 text-white">
+            <span class="text-xs uppercase tracking-wider font-semibold text-emerald-200 block mb-1">Asesmen Formatif Berbasis Komputer</span>
+            <h2 class="text-lg sm:text-xl font-bold leading-snug">Dari Perselisihan Politik ke Perdebatan Akidah: Khawarij, Syiah, dan Murji'ah</h2>
+          </div>
+          
+          <div class="p-6 space-y-5 text-sm">
+            <!-- Tabel Metadata Kurikulum -->
+            <div class="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
+              <div>
+                <span class="text-xs text-slate-500 block">Satuan Pendidikan</span>
+                <span class="font-bold text-slate-800">MAS BANU HASYIM</span>
+              </div>
+              <div>
+                <span class="text-xs text-slate-500 block">Tahun Pelajaran / Semester</span>
+                <span class="font-bold text-slate-800">2026 - 2027 / Ganjil</span>
+              </div>
+              <div>
+                <span class="text-xs text-slate-500 block">Mata Pelajaran / Elemen</span>
+                <span class="font-bold text-slate-800">Akidah Akhlak / Akidah</span>
+              </div>
+              <div>
+                <span class="text-xs text-slate-500 block">Kelas / Fase / Alokasi</span>
+                <span class="font-bold text-slate-800">XI / Fase F (4 JP)</span>
+              </div>
+            </div>
+
+            <!-- Tujuan Pembelajaran -->
+            <div>
+              <h3 class="font-bold text-slate-800 mb-1 flex items-center gap-2">
+                <i class="fa-solid fa-bullseye text-madrasah-600"></i> Tujuan Pembelajaran (TP)
+              </h3>
+              <p class="text-slate-600 leading-relaxed bg-emerald-50/60 border-l-4 border-madrasah-600 p-3 rounded-r-lg">
+                Mengidentifikasi latar belakang sejarah munculnya ilmu kalam serta tokoh utama dan ajaran pokok aliran Khawarij, Syiah, dan Murji'ah.
+              </p>
+            </div>
+
+            <!-- Komposisi 25 Soal -->
+            <div>
+              <h3 class="font-bold text-slate-800 mb-2 flex items-center gap-2">
+                <i class="fa-solid fa-list-check text-madrasah-600"></i> Komposisi 25 Soal & Ketentuan Pengerjaan
+              </h3>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center mb-3">
+                <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div class="font-extrabold text-madrasah-700 text-base">15 Soal</div>
+                  <div class="text-[11px] font-medium text-slate-600">PG Tunggal (No. 1–15)</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div class="font-extrabold text-madrasah-700 text-base">5 Soal</div>
+                  <div class="text-[11px] font-medium text-slate-600">PG Kompleks (No. 16–20)</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div class="font-extrabold text-madrasah-700 text-base">2 Soal</div>
+                  <div class="text-[11px] font-medium text-slate-600">Menjodohkan (No. 21–22)</div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div class="font-extrabold text-madrasah-700 text-base">3 Soal</div>
+                  <div class="text-[11px] font-medium text-slate-600">Benar/Salah (No. 23–25)</div>
+                </div>
+              </div>
+              <ul class="space-y-1.5 text-xs text-slate-600 list-disc pl-5">
+                <li>Waktu pengerjaan adalah <strong id="label-durasi-info">45 menit</strong> dan berjalan otomatis setelah tombol mulai ditekan.</li>
+                <li>Setiap soal wajib diklik tombol <strong>"Kunci Jawaban"</strong> untuk melihat umpan balik & pembahasan. Jawaban yang sudah dikunci <strong>tidak dapat diubah</strong>.</li>
+                <li>Tombol <strong>"Selesai & Isi Refleksi"</strong> hanya aktif setelah seluruh 25 nomor dikunci.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Form Login Peserta (Kanan) -->
+        <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <div class="flex items-center gap-2.5 mb-4 pb-3 border-b border-slate-100">
+            <div class="w-9 h-9 rounded-lg bg-madrasah-100 text-madrasah-700 flex items-center justify-center">
+              <i class="fa-solid fa-user-pen"></i>
+            </div>
+            <div>
+              <h3 class="font-bold text-slate-800 text-base">Identitas Peserta Ujian</h3>
+              <p class="text-xs text-slate-500">Lengkapi data diri dengan benar sebelum mulai</p>
+            </div>
+          </div>
+
+          <form id="form-login" class="space-y-4" novalidate>
+            <div>
+              <label for="input-nama" class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
+                Nama Lengkap Siswa <span class="text-red-500">*</span>
+              </label>
+              <input type="text" id="input-nama" placeholder="Contoh: Ahmad Zaki Mubarok" required
+                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-madrasah-500 focus:border-madrasah-500 transition" />
+              <p id="err-nama" class="hidden text-xs text-red-600 mt-1 font-medium"></p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="input-kelas" class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
+                  Kelas (Fase F) <span class="text-red-500">*</span>
+                </label>
+                <select id="input-kelas" required
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-madrasah-500 focus:border-madrasah-500 transition">
+                  <option value="">-- Pilih Kelas --</option>
+                </select>
+                <p id="err-kelas" class="hidden text-xs text-red-600 mt-1 font-medium"></p>
+              </div>
+
+              <div>
+                <label for="input-absen" class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5">
+                  Nomor Absen (1–45) <span class="text-red-500">*</span>
+                </label>
+                <input type="number" id="input-absen" min="1" max="45" placeholder="1 - 45" required
+                  class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-madrasah-500 focus:border-madrasah-500 transition" />
+                <p id="err-absen" class="hidden text-xs text-red-600 mt-1 font-medium"></p>
+              </div>
+            </div>
+
+            <div class="pt-2">
+              <button type="submit" class="w-full py-3 px-4 rounded-xl bg-madrasah-700 hover:bg-madrasah-800 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+                <span>Mulai Mengerjakan Ujian</span>
+                <i class="fa-solid fa-arrow-right"></i>
+              </button>
+            </div>
+          </form>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- C & D. HALAMAN PENGERJAAN SOAL & PENGUNCIAN JAWABAN                 -->
+    <!-- =================================================================== -->
+    <section id="view-exam" class="hidden space-y-4">
+      
+      <!-- Bar Identitas Siswa & Timer -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-full bg-madrasah-100 text-madrasah-800 font-extrabold flex items-center justify-center text-sm shrink-0" id="exam-avatar">
+            AA
+          </div>
+          <div>
+            <div class="font-bold text-slate-800 text-sm sm:text-base" id="exam-student-name">Nama Siswa</div>
+            <div class="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
+              <span class="bg-slate-100 px-2 py-0.5 rounded font-semibold text-slate-700" id="exam-student-class">Kelas XI</span>
+              <span>•</span>
+              <span>No. Absen: <strong id="exam-student-absen" class="text-slate-700">0</strong></span>
+              <span>•</span>
+              <span class="text-madrasah-700 font-semibold">Terkunci: <span id="exam-locked-count">0</span>/25</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Timer Mundur -->
+        <div class="flex items-center gap-3 ml-auto sm:ml-0">
+          <div id="timer-box" class="px-4 py-2 rounded-xl bg-slate-900 text-white flex items-center gap-2.5 shadow-inner">
+            <i class="fa-regular fa-clock text-emerald-400" id="timer-icon"></i>
+            <div>
+              <span class="text-[10px] uppercase tracking-wider text-slate-400 block leading-none">Sisa Waktu</span>
+              <span id="timer-display" class="font-mono font-bold text-base sm:text-lg tracking-wider leading-tight">45:00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Area Utama: Konten Soal (Kiri) & Navigasi Nomor (Kanan) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        
+        <!-- Kartu Soal Aktif -->
+        <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+          <!-- Header Soal -->
+          <div class="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="px-3 py-1 rounded-lg bg-madrasah-700 text-white font-bold text-sm">
+                Soal No. <span id="soal-nomor">1</span>
+              </span>
+              <span id="soal-tipe-badge" class="px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-xs font-semibold">
+                Pilihan Ganda Tunggal
+              </span>
+            </div>
+            <div id="soal-status-badge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-200 text-slate-700">
+              Belum Dijawab
+            </div>
+          </div>
+
+          <!-- Isi Stimulus, Pertanyaan & Opsi -->
+          <div class="p-5 sm:p-6 space-y-5">
+            <!-- Stimulus (Jika ada) -->
+            <div id="soal-stimulus-box" class="hidden p-4 rounded-xl bg-amber-50/70 border border-amber-200/80 text-sm text-slate-700 leading-relaxed">
+              <!-- Diisi JS -->
+            </div>
+
+            <!-- Teks Pertanyaan -->
+            <div id="soal-pertanyaan" class="text-slate-800 font-medium text-sm sm:text-base leading-relaxed">
+              <!-- Diisi JS -->
+            </div>
+
+            <!-- Area Input Jawaban Dinamis -->
+            <div id="soal-opsi-container" class="space-y-2.5">
+              <!-- Diisi JS sesuai tipe soal -->
+            </div>
+
+            <!-- Tombol Kunci Jawaban -->
+            <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <p id="lock-hint" class="text-xs text-slate-500">
+                <i class="fa-solid fa-circle-info text-slate-400 mr-1"></i> Pilih/isi jawaban lalu klik <strong>Kunci Jawaban</strong> untuk memeriksa hasil.
+              </p>
+              <button id="btn-kunci-jawaban" type="button" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold text-sm shadow-sm transition flex items-center gap-2 ml-auto">
+                <i class="fa-solid fa-lock"></i>
+                <span>Kunci Jawaban</span>
+              </button>
+            </div>
+
+            <!-- Kotak Umpan Balik & Pembahasan (Muncul setelah dikunci) -->
+            <div id="feedback-box" class="hidden rounded-xl p-4 border text-sm space-y-2">
+              <div class="flex items-center gap-2 font-bold text-base" id="feedback-header">
+                <!-- Diisi JS -->
+              </div>
+              <div class="text-slate-700 leading-relaxed" id="feedback-pembahasan">
+                <!-- Diisi JS -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer Navigasi Sebelumnya / Berikutnya -->
+          <div class="bg-slate-50 px-5 py-3.5 border-t border-slate-200 flex items-center justify-between gap-3">
+            <button id="btn-prev" type="button" class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none border border-slate-300 text-slate-700 font-semibold text-xs sm:text-sm transition flex items-center gap-2">
+              <i class="fa-solid fa-chevron-left"></i>
+              <span>Sebelumnya</span>
+            </button>
+
+            <button id="btn-next" type="button" class="px-4 py-2 rounded-xl bg-madrasah-700 hover:bg-madrasah-800 disabled:opacity-40 disabled:pointer-events-none text-white font-semibold text-xs sm:text-sm transition flex items-center gap-2">
+              <span>Berikutnya</span>
+              <i class="fa-solid fa-chevron-right"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Panel Navigasi Nomor & Selesai (Kanan) -->
+        <div class="lg:col-span-4 space-y-4">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <h3 class="font-bold text-slate-800 text-sm mb-3 flex items-center justify-between">
+              <span>Navigasi Nomor Soal</span>
+              <span class="text-xs font-normal text-slate-500">Total 25 Soal</span>
+            </h3>
+
+            <!-- Grid Tombol Nomor 1-25 -->
+            <div id="nav-grid" class="grid grid-cols-5 gap-2 mb-4">
+              <!-- Diisi JS -->
+            </div>
+
+            <!-- Legenda Warna -->
+            <div class="grid grid-cols-3 gap-2 text-[11px] text-slate-600 pt-3 border-t border-slate-100">
+              <div class="flex items-center gap-1.5">
+                <span class="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-300 inline-block"></span>
+                <span>Belum diisi</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-3.5 h-3.5 rounded bg-amber-100 border border-amber-400 inline-block"></span>
+                <span>Terisi (Belum dikunci)</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-3.5 h-3.5 rounded bg-madrasah-600 inline-block"></span>
+                <span>Sudah dikunci</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tombol Selesai & Isi Refleksi -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+            <button id="btn-selesai-refleksi" type="button" disabled
+              class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2">
+              <i class="fa-solid fa-flag-checkered"></i>
+              <span>Selesai & Isi Refleksi</span>
+            </button>
+            <p id="selesai-hint" class="text-xs text-center text-slate-500">
+              Kunci seluruh 25 jawaban terlebih dahulu untuk mengaktifkan tombol ini.
+            </p>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- E1. MODAL REFLEKSI PEMBELAJARAN                                     -->
+    <!-- =================================================================== -->
+    <div id="modal-refleksi" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden animate-fade-in">
+        <div class="bg-madrasah-800 px-6 py-4 text-white">
+          <h3 class="font-bold text-lg flex items-center gap-2">
+            <i class="fa-solid fa-pen-to-square text-emerald-300"></i>
+            Refleksi Akhir Pembelajaran
+          </h3>
+          <p id="refleksi-subtitle" class="text-xs text-emerald-100 mt-0.5">
+            Isi kedua pertanyaan refleksi berikut sebelum melihat hasil akhir Anda.
+          </p>
+        </div>
+
+        <form id="form-refleksi" class="p-6 space-y-4">
+          <div>
+            <label for="refleksi-mudah" class="block text-sm font-bold text-slate-800 mb-1.5">
+              1. Materi apa yang paling mudah dipahami? <span class="text-red-500">*</span>
+            </label>
+            <textarea id="refleksi-mudah" rows="3" required placeholder="Tuliskan konsep atau tokoh/aliran yang paling mudah Anda pahami..."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-madrasah-500"></textarea>
+          </div>
+
+          <div>
+            <label for="refleksi-sulit" class="block text-sm font-bold text-slate-800 mb-1.5">
+              2. Bagian mana yang masih terasa sulit? <span class="text-red-500">*</span>
+            </label>
+            <textarea id="refleksi-sulit" rows="3" required placeholder="Tuliskan bagian materi atau analisis soal yang masih membingungkan..."
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-madrasah-500"></textarea>
+          </div>
+
+          <p id="err-refleksi" class="hidden text-xs text-red-600 font-semibold"></p>
+
+          <div class="pt-2 flex justify-end gap-2">
+            <button type="button" id="btn-batal-refleksi" class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">
+              Kembali
+            </button>
+            <button type="submit" id="btn-submit-refleksi" class="px-5 py-2.5 rounded-xl bg-madrasah-700 hover:bg-madrasah-800 text-white font-bold text-sm shadow-sm flex items-center gap-2">
+              <i class="fa-solid fa-paper-plane"></i>
+              <span>Kirim & Lihat Hasil</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- E2. HALAMAN HASIL AKHIR SISWA                                       -->
+    <!-- =================================================================== -->
+    <section id="view-result" class="hidden max-w-4xl mx-auto space-y-6">
+      <!-- Kartu Skor Utama -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-gradient-to-r from-madrasah-900 to-madrasah-700 p-6 text-white text-center">
+          <span class="inline-block px-3 py-1 rounded-full bg-white/15 text-xs font-semibold tracking-wider uppercase mb-2">
+            Laporan Hasil Evaluasi Formatif
+          </span>
+          <h2 class="text-xl sm:text-2xl font-extrabold" id="res-nama">Nama Siswa</h2>
+          <p class="text-sm text-emerald-100 mt-1" id="res-meta">Kelas XI - A • No. Absen 12 • Waktu Pengerjaan: 25m 10d</p>
+        </div>
+
+        <div class="p-6">
+          <!-- Ringkasan Angka -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center mb-6">
+            <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+              <span class="text-xs font-bold text-emerald-700 uppercase block">Nilai Akhir</span>
+              <span class="text-3xl sm:text-4xl font-black text-emerald-800 mt-1 block" id="res-nilai">0</span>
+              <span class="text-[11px] text-emerald-600">Skala 0 – 100</span>
+            </div>
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <span class="text-xs font-bold text-slate-500 uppercase block">Skor Mentah</span>
+              <span class="text-2xl sm:text-3xl font-extrabold text-slate-800 mt-1 block"><span id="res-benar">0</span>/25</span>
+              <span class="text-[11px] text-slate-500">Nomor Tepat</span>
+            </div>
+            <div class="p-4 rounded-2xl bg-green-50/60 border border-green-200">
+              <span class="text-xs font-bold text-green-700 uppercase block">Jawaban Benar</span>
+              <span class="text-2xl sm:text-3xl font-extrabold text-green-700 mt-1 block" id="res-jumlah-benar">0</span>
+              <span class="text-[11px] text-green-600">Soal</span>
+            </div>
+            <div class="p-4 rounded-2xl bg-red-50/60 border border-red-200">
+              <span class="text-xs font-bold text-red-700 uppercase block">Jawaban Salah</span>
+              <span class="text-2xl sm:text-3xl font-extrabold text-red-700 mt-1 block" id="res-jumlah-salah">0</span>
+              <span class="text-[11px] text-red-600">Soal</span>
+            </div>
+          </div>
+
+          <!-- Tampilan Refleksi Siswa -->
+          <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3 mb-6">
+            <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <i class="fa-solid fa-comment-dots text-madrasah-600"></i> Catatan Refleksi Peserta Didik
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div class="bg-white p-3 rounded-lg border border-slate-200">
+                <span class="font-bold text-slate-700 block mb-1">Materi yang paling mudah dipahami:</span>
+                <p id="res-refleksi-mudah" class="text-slate-600 italic">-</p>
+              </div>
+              <div class="bg-white p-3 rounded-lg border border-slate-200">
+                <span class="font-bold text-slate-700 block mb-1">Bagian yang masih terasa sulit:</span>
+                <p id="res-refleksi-sulit" class="text-slate-600 italic">-</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Rincian Per Nomor -->
+          <div>
+            <h3 class="font-bold text-slate-800 text-sm mb-3 flex items-center gap-2">
+              <i class="fa-solid fa-table-list text-madrasah-600"></i> Rincian Hasil & Kunci Pembahasan (Nomor 1–25)
+            </h3>
+            <div class="overflow-x-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 text-slate-700 font-bold uppercase border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-3 w-12 text-center">No</th>
+                    <th class="py-2.5 px-3 w-36">Tipe Soal</th>
+                    <th class="py-2.5 px-3">Jawaban Anda</th>
+                    <th class="py-2.5 px-3">Kunci Jawaban</th>
+                    <th class="py-2.5 px-3 w-24 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="res-detail-tbody" class="divide-y divide-slate-200">
+                  <!-- Diisi JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="mt-6 pt-4 border-t border-slate-200 flex justify-between items-center flex-wrap gap-3">
+            <span class="text-xs text-slate-500">
+              <i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i> Hasil Anda telah tersimpan di rekap lokal perangkat ini.
+            </span>
+            <button id="btn-kembali-awal" type="button" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs sm:text-sm transition">
+              Kembali ke Halaman Awal
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- F. MODAL PIN & DASBOR GURU                                          -->
+    <!-- =================================================================== -->
+    <!-- Modal Input PIN Guru -->
+    <div id="modal-pin-guru" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+      <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 space-y-4">
+        <div class="text-center">
+          <div class="w-12 h-12 rounded-full bg-madrasah-100 text-madrasah-700 flex items-center justify-center mx-auto mb-2 text-lg">
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <h3 class="font-bold text-slate-800 text-base">Akses Dasbor Guru</h3>
+          <p class="text-xs text-slate-500 mt-1">Masukkan PIN Guru untuk membuka rekap nilai dan analisis refleksi siswa.</p>
+        </div>
+
+        <form id="form-pin-guru" class="space-y-3">
+          <input type="password" id="input-pin-guru" placeholder="Masukkan PIN..." autocomplete="off"
+            class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-center font-mono text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-madrasah-500" />
+          <p id="err-pin-guru" class="hidden text-xs text-red-600 text-center font-semibold"></p>
+          <div class="flex gap-2 pt-1">
+            <button type="button" id="btn-tutup-pin" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-50">
+              Batal
+            </button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-madrasah-700 hover:bg-madrasah-800 text-white font-bold text-xs">
+              Masuk Dasbor
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Halaman Dasbor Guru -->
+    <section id="view-teacher" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 no-print">
+          <div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-chart-column text-madrasah-700"></i>
+              Dasbor Guru • Rekap Hasil CBT Akidah Akhlak
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">MAS BANU HASYIM • Kelas XI / Fase F • Tahun Pelajaran 2026 - 2027</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-export-csv" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition">
+              <i class="fa-solid fa-file-excel"></i>
+              <span>Ekspor CSV (Excel)</span>
+            </button>
+            <button id="btn-print-rekap" type="button" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition">
+              <i class="fa-solid fa-print"></i>
+              <span>Cetak Rekap</span>
+            </button>
+            <button id="btn-hapus-semua" type="button" class="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition">
+              <i class="fa-solid fa-trash-can"></i>
+              <span>Hapus Data</span>
+            </button>
+            <button id="btn-keluar-guru" type="button" class="px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-xs transition">
+              Tutup Dasbor
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter & Pencarian -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4 no-print">
+          <div class="sm:col-span-2 relative">
+            <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-slate-400 text-xs"></i>
+            <input type="text" id="filter-search" placeholder="Cari nama siswa atau kata kunci refleksi..."
+              class="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-madrasah-500" />
+          </div>
+          <div>
+            <select id="filter-kelas" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-madrasah-500">
+              <option value="ALL">Semua Kelas XI</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Area Cetak Rekap -->
+        <div id="print-area">
+          <div class="hidden print:block mb-4 border-b-2 border-slate-800 pb-2">
+            <h2 class="text-lg font-bold">REKAPITULASI HASIL ASESMEN FORMATIF (CBT)</h2>
+            <p class="text-xs">MAS BANU HASYIM • Mata Pelajaran: Akidah Akhlak (XI / Fase F) • TP 2026 - 2027</p>
+          </div>
+
+          <!-- Ringkasan Statistik Kelas -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 text-center">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <span class="text-[11px] text-slate-500 block">Total Peserta</span>
+              <span id="stat-total" class="font-extrabold text-lg text-slate-800">0</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <span class="text-[11px] text-slate-500 block">Rata-Rata Nilai</span>
+              <span id="stat-avg" class="font-extrabold text-lg text-madrasah-700">0</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <span class="text-[11px] text-slate-500 block">Nilai Tertinggi</span>
+              <span id="stat-max" class="font-extrabold text-lg text-emerald-600">0</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <span class="text-[11px] text-slate-500 block">Nilai Terendah</span>
+              <span id="stat-min" class="font-extrabold text-lg text-amber-600">0</span>
+            </div>
+          </div>
+
+          <!-- Tabel Rekap Siswa -->
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-100 text-slate-700 font-bold uppercase border-b border-slate-200">
+                <tr>
+                  <th class="py-3 px-3 w-10 text-center">No</th>
+                  <th class="py-3 px-3">Nama Lengkap</th>
+                  <th class="py-3 px-3 w-20">Kelas</th>
+                  <th class="py-3 px-3 w-16 text-center">Absen</th>
+                  <th class="py-3 px-3 w-28">Durasi / Waktu</th>
+                  <th class="py-3 px-3 w-20 text-center">B / S</th>
+                  <th class="py-3 px-3 w-20 text-center">Nilai</th>
+                  <th class="py-3 px-3">Refleksi (Mudah & Sulit)</th>
+                </tr>
+              </thead>
+              <tbody id="teacher-tbody" class="divide-y divide-slate-200">
+                <!-- Diisi JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500 no-print">
+    <p>Sistem Evaluasi Formatif Lokal • <strong>MAS BANU HASYIM</strong> • Akidah Akhlak Kelas XI / Fase F (2026–2027)</p>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- BANK SOAL (TEPAT 25 SOAL: 15 PG TUNGGAL, 5 PG KOMPLEKS, 2 MENJODOHKAN, -->
+  <!-- 3 BENAR/SALAH)                                                        -->
+  <!-- ===================================================================== -->
+  <script>
+    const BANK_SOAL = [
+      // ===================================================================
+      // NOMOR 1 - 15: PILIHAN GANDA TUNGGAL (OPSI A - E)
+      // ===================================================================
+      {
+        nomor: 1,
+        tipe: "pg_tunggal",
+        stimulus: "Pada masa Rasulullah saw. masih hidup, setiap perbedaan pemahaman keagamaan maupun persoalan kemasyarakatan dapat langsung dikonfirmasi kepada beliau sebagai pemegang otoritas wahyu. Namun, pascawafatnya Nabi saw. dan memuncaknya konflik politik pada akhir kekhalifahan Utsman bin Affan r.a. hingga Perang Siffin, muncul pertanyaan-pertanyaan teologis yang belum pernah diperdebatkan secara sistematis sebelumnya.",
+        pertanyaan: "Berdasarkan ilustrasi sejarah tersebut, faktor utama yang menggeser perselisihan politik umat Islam awal menjadi perdebatan ilmu kalam adalah...",
+        opsi: [
+          { id: "A", teks: "Keinginan para sahabat untuk menyusun kitab filsafat tandingan terhadap pemikiran Yunani kuno." },
+          { id: "B", teks: "Upaya kelompok bertikai mencari legitimasi teologis atas posisi politik dan status hukum pelaku pembunuhan sesama muslim." },
+          { id: "C", teks: "Perintah resmi khalifah untuk membakukan satu mazhab akidah tunggal demi menghapus perbedaan pendapat di wilayah taklukan." },
+          { id: "D", teks: "Hilangnya seluruh catatan hadis Nabi saw. akibat peperangan saudara sehingga ulama harus mengandalkan akal semata." },
+          { id: "E", teks: "Persaingan ekonomi antar-kabilah Arab dalam memperebutkan hak pengelolaan harta rampasan perang (ghanimah)." }
+        ],
+        kunci: "B",
+        pembahasan: "Perselisihan politik pascawafatnya Utsman r.a. dan Perang Siffin memicu pertanyaan teologis: siapa yang kafir, siapa yang mukmin, dan bagaimana status pelaku dosa besar (seperti pembunuh khalifah). Masing-masing faksi kemudian merumuskan argumentasi rasional (kalam) untuk melegitimasi posisinya."
+      },
+      {
+        nomor: 2,
+        tipe: "pg_tunggal",
+        stimulus: "Perhatikan pernyataan-pernyataan berikut mengenai ruang lingkup kajian keislaman:\n1) Membahas tata cara pelaksanaan ibadah mahdhah seperti syarat sah salat dan zakat.\n2) Membahas dalil-dalil rasional (aqli) dan tekstual (naqli) untuk menetapkan akidah Islam serta membantah keraguan.\n3) Mengkaji sifat-sifat wajib, mustahil, dan jaiz bagi Allah swt. serta rasul-rasul-Nya.\n4) Menetapkan hukum halal dan haram dalam transaksi muamalah kontemporer.\n5) Mengkaji persoalan iman, kufur, pelaku dosa besar, serta hubungan takdir dengan perbuatan manusia.",
+        pertanyaan: "Pernyataan yang menunjukkan pengertian dan ruang lingkup ilmu kalam secara tepat ditunjukkan oleh nomor...",
+        opsi: [
+          { id: "A", teks: "1, 2, dan 3" },
+          { id: "B", teks: "1, 3, dan 4" },
+          { id: "C", teks: "2, 3, dan 5" },
+          { id: "D", teks: "2, 4, dan 5" },
+          { id: "E", teks: "3, 4, dan 5" }
+        ],
+        kunci: "C",
+        pembahasan: "Ilmu kalam berfokus pada penetapan pokok-pokok akidah (ketuhanan, kenabian, sam'iyyat, serta isu iman-kufur dan perbuatan manusia) menggunakan argumentasi logis dan naqli. Nomor 1 dan 4 merupakan ruang lingkup ilmu fikih."
+      },
+      {
+        nomor: 3,
+        tipe: "pg_tunggal",
+        stimulus: "Pada tahun 37 H (657 M), pasukan Khalifah Ali bin Abi Thalib r.a. berhadapan dengan pasukan Muawiyah bin Abi Sufyan dalam Perang Siffin. Ketika pasukan Muawiyah terdesak, Amr bin Ash mengusulkan pengangkatan mushaf Al-Qur'an di ujung tombak sebagai ajakan berdamai melalui mekanisme tahkim (arbitrase). Ali bin Abi Thalib sebenarnya menyadari siasat tersebut, tetapi sebagian besar pasukannya mendesak agar perang dihentikan.",
+        pertanyaan: "Dampak langsung peristiwa tahkim di Daumatul Jandal terhadap peta pemikiran akidah umat Islam adalah...",
+        opsi: [
+          { id: "A", teks: "Bersatunya kembali seluruh umat Islam di bawah satu kepemimpinan tunggal tanpa faksi politik." },
+          { id: "B", teks: "Terpecahnya barisan pendukung Ali bin Abi Thalib sehingga melahirkan kelompok Khawarij yang mengkafirkan para pelaku tahkim." },
+          { id: "C", teks: "Berakhirnya seluruh perdebatan mengenai konsep imamah di kalangan pengikut Ahlul Bait." },
+          { id: "D", teks: "Lahirnya konsensus ulama untuk melarang penggunaan akal dalam menafsirkan ayat-ayat mutasyabihat." },
+          { id: "E", teks: "Munculnya kelompok Murji'ah yang langsung mengangkat senjata untuk menggulingkan kedua belah pihak yang bertikai." }
+        ],
+        kunci: "B",
+        pembahasan: "Peristiwa tahkim memicu lahirnya kelompok Khawarij (orang-orang yang keluar dari barisan Ali r.a.). Mereka menolak keputusan manusia dalam tahkim dengan semboyan 'La hukma illa lillah' dan mengkafirkan Ali, Muawiyah, serta seluruh pihak yang menyetujui arbitrase."
+      },
+      {
+        nomor: 4,
+        tipe: "pg_tunggal",
+        stimulus: "Kelompok yang memisahkan diri dari pasukan Ali bin Abi Thalib berkumpul di sebuah desa bernama Harura dekat Kufah. Mereka memprotes penerimaan tahkim dengan melantunkan semboyan tegas: <span class='arab-text font-bold text-slate-900 mx-1'>لَا حُكْمَ إِلَّا لِلَّهِ</span> (Tidak ada hukum kecuali milik Allah).",
+        pertanyaan: "Implikasi teologis dari pemaknaan semboyan tersebut menurut doktrin utama Khawarij adalah...",
+        opsi: [
+          { id: "A", teks: "Setiap muslim yang terlibat dalam perundingan politik dianggap telah berhukum dengan selain hukum Allah sehingga statusnya menjadi kafir." },
+          { id: "B", teks: "Hukum Allah hanya berlaku dalam urusan ibadah ritual, sedangkan urusan pemerintahan diserahkan sepenuhnya kepada musyawarah." },
+          { id: "C", teks: "Pelaku dosa besar tetap dihukumi mukmin sempurna selama hatinya masih meyakini keesaan Allah swt." },
+          { id: "D", teks: "Kepemimpinan umat Islam hanya sah apabila dipegang oleh keturunan langsung Nabi Muhammad saw. melalui jalur Fatimah." },
+          { id: "E", teks: "Penentuan status keimanan seseorang yang bertikai harus ditangguhkan hingga hari kiamat di hadapan pengadilan Allah." }
+        ],
+        kunci: "A",
+        pembahasan: "Khawarij memahami ayat 'Barangsiapa tidak memutuskan menurut apa yang diturunkan Allah, maka mereka itu adalah orang-orang yang kafir' secara harfiah dan ekstrem. Akibatnya, menerima tahkim manusia dianggap mengganti hukum Allah dan pelakunya divonis kafir."
+      },
+      {
+        nomor: 5,
+        tipe: "pg_tunggal",
+        stimulus: "Perhatikan tabel perbandingan sub-sekte Khawarij dan tokoh utamanya berikut ini!\n<table class='w-full text-xs border-collapse border border-slate-300 mt-2'><thead><tr class='bg-slate-100'><th class='border border-slate-300 p-2'>No</th><th class='border border-slate-300 p-2'>Sub-Sekte</th><th class='border border-slate-300 p-2'>Tokoh Utama</th><th class='border border-slate-300 p-2'>Karakteristik Pemikiran</th></tr></thead><tbody><tr><td class='border border-slate-300 p-2 text-center'>1</td><td class='border border-slate-300 p-2'>Al-Muhakkimah</td><td class='border border-slate-300 p-2'>Abdullah bin Wahab ar-Rasibi</td><td class='border border-slate-300 p-2'>Generasi awal penolak tahkim di Harura.</td></tr><tr><td class='border border-slate-300 p-2 text-center'>2</td><td class='border border-slate-300 p-2'>Al-Azariqah</td><td class='border border-slate-300 p-2'>Nafi' bin al-Azraq</td><td class='border border-slate-300 p-2'>Paling ekstrem; menganggap wilayah luar kelompoknya sebagai darul kufr.</td></tr><tr><td class='border border-slate-300 p-2 text-center'>3</td><td class='border border-slate-300 p-2'>An-Najdat</td><td class='border border-slate-300 p-2'>Najdah bin Amir al-Hanafi</td><td class='border border-slate-300 p-2'>Membolehkan taqiyyah dan membedakan dosa dasar dengan cabang.</td></tr><tr><td class='border border-slate-300 p-2 text-center'>4</td><td class='border border-slate-300 p-2'>Al-Ibadiyah</td><td class='border border-slate-300 p-2'>Abdullah bin Ibad</td><td class='border border-slate-300 p-2'>Paling moderat; pelaku dosa besar disebut kafir nikmat, bukan kafir millah.</td></tr></tbody></table>",
+        pertanyaan: "Berdasarkan data tabel tersebut, kesimpulan analitis yang paling tepat mengenai dinamika internal aliran Khawarij adalah...",
+        opsi: [
+          { id: "A", teks: "Seluruh sub-sekte Khawarij memiliki pandangan seragam dalam menghalalkan darah umat Islam di luar kelompoknya." },
+          { id: "B", teks: "Aliran Khawarij mengalami spektrum pemikiran dari yang paling radikal (Al-Azariqah) hingga yang paling moderat (Al-Ibadiyah)." },
+          { id: "C", teks: "Abdullah bin Ibad merupakan tokoh yang mendirikan aliran Murji'ah setelah keluar dari kelompok Al-Azariqah." },
+          { id: "D", teks: "Sub-sekte An-Najdat menolak konsep taqiyyah karena dianggap bertentangan dengan keberanian berjihad." },
+          { id: "E", teks: "Al-Muhakkimah adalah cabang Khawarij yang muncul paling akhir setelah runtuhnya Dinasti Umayyah." }
+        ],
+        kunci: "B",
+        pembahasan: "Tabel menunjukkan bahwa Khawarij tidak monolitik. Spektrumnya membentang dari Al-Azariqah yang sangat keras hingga Al-Ibadiyah yang lebih moderat (tidak mengkafirkan secara murtad/kafir millah, melainkan kafir nikmat, dan masih bertahan di Oman hingga kini)."
+      },
+      {
+        nomor: 6,
+        tipe: "pg_tunggal",
+        stimulus: "Dalam pandangan politik-keagamaan Khawarij, jabatan khalifah bukanlah hak istimewa suku Quraisy sebagaimana dipahami mayoritas muslim saat itu, bukan pula hak keturunan Ahlul Bait sebagaimana diyakini Syiah.",
+        pertanyaan: "Syarat utama seorang pemimpin (khalifah) menurut prinsip egalitarianisme Khawarij adalah...",
+        opsi: [
+          { id: "A", teks: "Memiliki garis nasab langsung dengan Bani Hasyim dan mendapat wasiat tertulis dari khalifah sebelumnya." },
+          { id: "B", teks: "Merupakan muslim yang adil, berilmu, dan bertakwa, meskipun berasal dari kalangan hamba sahaya non-Arab sekalipun." },
+          { id: "C", teks: "Berasal dari kabilah Quraisy yang memiliki kekuatan militer terbesar untuk menjaga stabilitas negara." },
+          { id: "D", teks: "Memiliki sifat ma'shum (terpelihara dari segala dosa) yang dianugerahkan secara turun-temurun." },
+          { id: "E", teks: "Disetujui secara bulat oleh seluruh gubernur wilayah tanpa melalui proses pemilihan terbuka." }
+        ],
+        kunci: "B",
+        pembahasan: "Khawarij berpendapat bahwa jabatan khalifah adalah hak setiap muslim yang merdeka, berilmu, adil, dan bertakwa—bahkan jika ia seorang budak Habasyah (Ethiopia) sekalipun—asalkan menjalankan syariat Allah dengan lurus."
+      },
+      {
+        nomor: 7,
+        tipe: "pg_tunggal",
+        stimulus: "Secara etimologis, kata 'Syiah' berarti pengikut, pembela, atau golongan. Pada awalnya istilah ini merujuk pada para sahabat dan kaum muslimin yang setia mendukung kepemimpinan Ali bin Abi Thalib r.a. dalam konflik politik menghadapi Muawiyah. Namun dalam perkembangannya, dukungan politik tersebut bertransformasi menjadi doktrin teologis.",
+        pertanyaan: "Konsep teologis paling mendasar yang membedakan akidah Syiah dari aliran kalam lainnya adalah...",
+        opsi: [
+          { id: "A", teks: "Keyakinan bahwa iman hanya berupa pembenaran dalam hati dan tidak berkurang akibat perbuatan maksiat." },
+          { id: "B", teks: "Doktrin Imamah yang meyakini bahwa kepemimpinan umat pascawafatnya Nabi saw. merupakan hak ilahiah Ahlul Bait berdasarkan nash." },
+          { id: "C", teks: "Pandangan bahwa pelaku dosa besar berada di antara dua tempat (al-manzilah baina al-manzilatain)." },
+          { id: "D", teks: "Prinsip bahwa setiap muslim berhak menjadi khalifah dan wajib diturunkan jika melakukan satu kesalahan kecil." },
+          { id: "E", teks: "Penangguhan keputusan hukum atas perselisihan antara Ali bin Abi Thalib dan Muawiyah hingga hari pembalasan." }
+        ],
+        kunci: "B",
+        pembahasan: "Bagi Syiah, Imamah bukan sekadar urusan politik sosial (maslahat), melainkan rukun agama yang ditetapkan melalui nash (penunjukan ilahiah) kepada Ali bin Abi Thalib dan keturunannya (Ahlul Bait)."
+      },
+      {
+        nomor: 8,
+        tipe: "pg_tunggal",
+        stimulus: "Dalam teologi Syiah Itsna Asyariyah (Syiah Dua Belas), seorang Imam memiliki kedudukan spiritual dan otoritas keagamaan yang sangat tinggi sebagai pelanjut risalah kenabian (bukan sebagai nabi baru).",
+        pertanyaan: "Sifat khusus yang diyakini Syiah dimiliki oleh para Imam Ahlul Bait sehingga ajaran dan keputusannya terbebas dari kekeliruan adalah...",
+        opsi: [
+          { id: "A", teks: "Irja' (penangguhan keputusan)" },
+          { id: "B", teks: "Ishmah / Ma'shum (terpelihara dari dosa dan kesalahan)" },
+          { id: "C", teks: "Tahkim (arbitrase hukum)" },
+          { id: "D", teks: "Kasb (perolehan usaha manusia)" },
+          { id: "E", teks: "Takfir (vonis kekafiran)" }
+        ],
+        kunci: "B",
+        pembahasan: "Syiah meyakini konsep Ishmah (Ma'shum) bagi para Imam sebagaimana para Nabi, sehingga setiap perkataan, perbuatan, dan penetapan hukum sang Imam diyakini bebas dari kesalahan maupun dosa."
+      },
+      {
+        nomor: 9,
+        tipe: "pg_tunggal",
+        stimulus: "Perhatikan skema silsilah suksesi Imam dalam cabang-cabang utama Syiah berikut:\n• Pasca wafatnya Imam Ja'far ash-Shadiq (Imam ke-6), terjadi perbedaan pendapat mengenai penerus imamah.\n• Kelompok pertama meyakini penerusnya adalah Musa al-Kazhim hingga berlanjut sampai Imam ke-12 (Muhammad al-Mahdi) yang diyakini mengalami ghaibah.\n• Kelompok kedua meyakini penerusnya adalah Ismail bin Ja'far yang wafat lebih dahulu dari ayahnya.\n• Adapun cabang lainnya lebih awal terbentuk karena mengakui kepemimpinan Zaid bin Ali yang bangkit melawan kezaliman Dinasti Umayyah.",
+        pertanyaan: "Urutan nama tiga cabang utama Syiah yang sesuai dengan deskripsi di atas secara berturut-turut adalah...",
+        opsi: [
+          { id: "A", teks: "Zaidiyah – Ismailiyah – Itsna Asyariyah" },
+          { id: "B", teks: "Ismailiyah – Zaidiyah – Itsna Asyariyah" },
+          { id: "C", teks: "Itsna Asyariyah – Ismailiyah – Zaidiyah" },
+          { id: "D", teks: "Itsna Asyariyah – Zaidiyah – Ismailiyah" },
+          { id: "E", teks: "Imamiyah – Ghulat – Kaisaniyah" }
+        ],
+        kunci: "C",
+        pembahasan: "Kelompok pertama yang meyakini 12 imam (melalui Musa al-Kazhim) adalah Syiah Itsna Asyariyah (Imamiyah); kelompok kedua yang menisbatkan kepada Ismail bin Ja'far adalah Syiah Ismailiyah (Sab'iyah); dan kelompok yang mengikuti Zaid bin Ali adalah Syiah Zaidiyah."
+      },
+      {
+        nomor: 10,
+        tipe: "pg_tunggal",
+        stimulus: "Di antara berbagai cabang aliran Syiah, terdapat satu cabang yang dikenal paling dekat dengan pemahaman Ahlussunnah wal Jamaah. Cabang ini tidak meyakini sifat ma'shum mutlak bagi para imamnya, tidak mengkafirkan sahabat-sahabat Nabi saw. seperti Abu Bakar dan Umar r.a., serta berpandangan bahwa seorang imam harus tampil aktif menegakkan keadilan.",
+        pertanyaan: "Cabang aliran Syiah yang memiliki karakteristik moderat tersebut adalah...",
+        opsi: [
+          { id: "A", teks: "Syiah Ghulat" },
+          { id: "B", teks: "Syiah Zaidiyah" },
+          { id: "C", teks: "Syiah Ismailiyah Bathiniyah" },
+          { id: "D", teks: "Syiah Qaramithah" },
+          { id: "E", teks: "Syiah Nusairiyah" }
+        ],
+        kunci: "B",
+        pembahasan: "Syiah Zaidiyah (pengikut Zaid bin Ali bin Husain) merupakan cabang Syiah yang paling dekat dengan Sunni. Mereka mengakui keabsahan kekhalifahan Abu Bakar dan Umar r.a. sebagai imam al-mafdhul (yang diutamakan demi kemaslahatan umat)."
+      },
+      {
+        nomor: 11,
+        tipe: "pg_tunggal",
+        stimulus: "Menyaksikan pertumpahan darah dan aksi saling mengkafirkan antara kubu Khawarij, Syiah, dan pendukung Umayyah, muncul sekelompok kaum muslimin yang memilih bersikap netral dalam konflik politik. Mereka menolak menjatuhkan vonis kafir kepada pihak-pihak yang bertikai dan menyerahkan sepenuhnya keputusan akhir kepada Allah swt.",
+        pertanyaan: "Sikap teologis yang menjadi latar belakang penamaan aliran Murji'ah (berasal dari kata arja'a) adalah...",
+        opsi: [
+          { id: "A", teks: "Menyegerakan pelaksanaan hukuman mati bagi siapa saja yang menolak hasil perundingan tahkim." },
+          { id: "B", teks: "Menangguhkan penilaian dan vonis hukum atas pelaku dosa besar hingga hari kiamat di hadapan Allah swt." },
+          { id: "C", teks: "Mengembalikan seluruh urusan kekhalifahan kepada keturunan Ahlul Bait secara turun-temurun." },
+          { id: "D", teks: "Menggabungkan ajaran tauhid Islam dengan konsep filsafat emanasi dari tradisi Hellenistik." },
+          { id: "E", teks: "Mewajibkan setiap muslim untuk berhijrah meninggalkan wilayah yang dipimpin penguasa zalim." }
+        ],
+        kunci: "B",
+        pembahasan: "Kata 'arja'a' bermakna menangguhkan atau memberi pengharapan. Murji'ah menangguhkan vonis kafir atau mukmin atas kelompok-kelompok yang terlibat dalam konflik politik (seperti perang Jamal dan Siffin) kepada pengadilan Allah di akhirat."
+      },
+      {
+        nomor: 12,
+        tipe: "pg_tunggal",
+        stimulus: "Perhatikan rumusan definisi iman menurut salah satu tokoh Murji'ah, Jahm bin Shafwan dan Yunus as-Samarri:\n\"Iman hanyalah ma'rifat (mengetahui) Allah dalam hati atau pembenaran (tashdiq) semata. Adapun amal perbuatan tidak menjadi bagian dari hakikat iman.\"",
+        pertanyaan: "Konsekuensi logis dari konsep iman Murji'ah ekstrem tersebut terhadap status pelaku dosa besar adalah...",
+        opsi: [
+          { id: "A", teks: "Pelaku dosa besar otomatis keluar dari Islam dan kekal di dalam neraka bersama orang musyrik." },
+          { id: "B", teks: "Kemaksiatan atau dosa besar tidak merusak keimanan seseorang, sebagaimana ketaatan tidak bermanfaat bagi orang kafir." },
+          { id: "C", teks: "Iman seseorang akan bertambah dengan ketaatan dan berkurang drastis apabila melakukan dosa besar." },
+          { id: "D", teks: "Pelaku dosa besar wajib menjalani hukum rajam di dunia agar keimanannya kembali pulih." },
+          { id: "E", teks: "Status pelaku dosa besar adalah fasik yang berada di posisi tengah antara surga dan neraka." }
+        ],
+        kunci: "B",
+        pembahasan: "Karena memisahkan amal dari definisi iman, Murji'ah berpendapat bahwa selama di dalam hati masih ada keyakinan/pembenaran (tashdiq), maka perbuatan dosa besar tidak menggugurkan status mukmin seseorang."
+      },
+      {
+        nomor: 13,
+        tipe: "pg_tunggal",
+        stimulus: "Dalam kajian sejarah ilmu kalam, aliran Murji'ah terbagi menjadi dua kelompok besar: Murji'ah Moderat (seperti aliran yang dinisbatkan kepada pandangan awal al-Hasan bin Muhammad bin al-Hanafiyah dan Abu Hanifah) serta Murji'ah Ekstrem (seperti Jahmiyah, Shalihiyah, dan Yunusiyah).",
+        pertanyaan: "Perbedaan mendasar antara Murji'ah Moderat dengan Murji'ah Ekstrem dalam memandang dosa besar terletak pada...",
+        opsi: [
+          { id: "A", teks: "Murji'ah Moderat meyakini pelaku dosa besar tetap mukmin tetapi tetap berpeluang mendapat siksa neraka sesuai dosanya sebelum masuk surga." },
+          { id: "B", teks: "Murji'ah Moderat meyakini pelaku dosa besar otomatis menjadi kafir apabila tidak segera bertobat sebelum wafat." },
+          { id: "C", teks: "Murji'ah Ekstrem mewajibkan amal saleh sebagai syarat mutlak sahnya keimanan seseorang." },
+          { id: "D", teks: "Murji'ah Moderat menolak adanya syafaat Nabi Muhammad saw. bagi umatnya yang melakukan maksiat." },
+          { id: "E", teks: "Murji'ah Ekstrem meyakini bahwa iman dapat berkurang akibat dosa kecil namun tidak terpengaruh oleh dosa besar." }
+        ],
+        kunci: "A",
+        pembahasan: "Murji'ah Moderat tetap memandang pelaku dosa besar sebagai mukmin (tidak kafir), namun mereka mengakui bahwa dosa tersebut tetap memiliki konsekuensi hukuman/siksa di akhirat jika Allah tidak mengampuninya—tidak serta-merta bebas dari ancaman siksa seperti klaim Murji'ah ekstrem."
+      },
+      {
+        nomor: 14,
+        tipe: "pg_tunggal",
+        stimulus: "Bacalah ilustrasi kasus berikut:\n\"Fulan adalah seorang muslim yang rutin mengucapkan dua kalimat syahadat dan meyakini kebenaran Islam dalam hatinya. Namun, ia terjerumus melakukan korupsi harta publik (dosa besar) dan belum sempat bertobat hingga meninggal dunia.\"",
+        pertanyaan: "Jika kasus Fulan dianalisis menggunakan perspektif tiga aliran kalam awal, perbandingan vonis yang paling akurat adalah...",
+        opsi: [
+          { id: "A", teks: "Khawarij: Kafir dan kekal di neraka | Murji'ah: Tetap mukmin | Syiah: Dosa besar dapat menggugurkan kesempurnaan iman dan bergantung pada keadilan Allah." },
+          { id: "B", teks: "Khawarij: Tetap mukmin | Murji'ah: Kafir murtad | Syiah: Langsung masuk surga tanpa hisab." },
+          { id: "C", teks: "Khawarij: Fasik di antara dua tempat | Murji'ah: Kafir nikmat | Syiah: Wajib dikafirkan oleh imam." },
+          { id: "D", teks: "Khawarij: Ditangguhkan hukumnya | Murji'ah: Kekal di neraka | Syiah: Bebas dari segala ancaman siksa." },
+          { id: "E", teks: "Khawarij: Mukmin yang berdosa | Murji'ah: Munafik tulen | Syiah: Keluar dari agama Islam." }
+        ],
+        kunci: "A",
+        pembahasan: "Bagi Khawarij, pelaku dosa besar yang tidak bertobat adalah kafir dan kekal di neraka. Bagi Murji'ah, ia tetap berstatus mukmin karena imannya ada di hati. Sementara dalam pandangan Syiah (seperti Itsna Asyariyah), pelaku dosa besar tidak langsung kafir tetapi fasik/mukmin yang kurang imannya dan nasibnya bergantung pada keadilan serta ampunan Allah."
+      },
+      {
+        nomor: 15,
+        tipe: "pg_tunggal",
+        stimulus: "Di era media sosial saat ini, perdebatan keagamaan sering kali memicu ujaran kebencian, pelabelan sesat, hingga pengkafiran (takfir) secara serampangan hanya karena perbedaan pandangan politik atau furu'iyah. Mempelajari sejarah Khawarij, Syiah, dan Murji'ah memberikan cermin berharga bagi pelajar Madrasah Aliyah.",
+        pertanyaan: "Sikap moderat (tawassuth) dan adab berbeda pendapat yang paling relevan diterapkan berdasarkan hikmah sejarah ilmu kalam adalah...",
+        opsi: [
+          { id: "A", teks: "Mengikuti sikap Murji'ah ekstrem dengan menganggap semua perbuatan maksiat tidak berbahaya asalkan hati tetap baik." },
+          { id: "B", teks: "Meniru ketegasan Khawarij dalam memvonis kafir setiap kelompok yang berbeda pandangan politik dengan kita." },
+          { id: "C", teks: "Menghindari sikap mudah mengkafirkan sesama muslim (takfir), mengedepankan tabayyun, serta menilai argumen secara objektif dan proporsional." },
+          { id: "D", teks: "Menutup diri dari seluruh kajian sejarah pemikiran Islam agar tidak terpengaruh oleh perbedaan mazhab." },
+          { id: "E", teks: "Memaksakan satu pendapat kelompok tertentu melalui perdebatan emosional di ruang publik." }
+        ],
+        kunci: "C",
+        pembahasan: "Hikmah utama mempelajari sejarah ilmu kalam adalah melatih sikap adil (inshaf), berhati-hati dari bahaya takfir (mudah mengkafirkan sesama muslim), tidak meremehkan amal saleh, serta beradab santun saat berbeda pendapat."
+      },
+
+      // ===================================================================
+      // NOMOR 16 - 20: PILIHAN GANDA KOMPLEKS (DAPAT LEBIH DARI SATU BENAR)
+      // ===================================================================
+      {
+        nomor: 16,
+        tipe: "pg_kompleks",
+        stimulus: "Rangkaian peristiwa pascawafatnya Nabi Muhammad saw. memiliki hubungan sebab-akibat yang erat terhadap lahirnya ilmu kalam. Perhatikan beberapa peristiwa historis berikut:",
+        pertanyaan: "Manakah di antara peristiwa-peristiwa berikut yang secara langsung menjadi katalisator pergeseran konflik politik menuju perdebatan teologis (ilmu kalam)? (Pilih lebih dari satu jawaban yang benar)",
+        opsi: [
+          { id: "A", teks: "Terbunuhnya Khalifah Utsman bin Affan r.a. pada tahun 35 H yang memicu tuntutan qishash dan tuduhan kafir/zalim." },
+          { id: "B", teks: "Peristiwa Perang Jamal dan Perang Siffin yang melibatkan sesama sahabat Nabi saw. dalam konflik bersenjata." },
+          { id: "C", teks: "Peristiwa Tahkim (arbitrase) antara kubu Ali bin Abi Thalib dan Muawiyah bin Abi Sufyan." },
+          { id: "D", teks: "Perjanjian Hudaibiyah antara kaum muslimin Madinah dengan kaum kafir Quraisy Makkah." },
+          { id: "E", teks: "Penaklukan kota Konstantinopel oleh Sultan Muhammad al-Fatih pada abad ke-15 Masehi." }
+        ],
+        kunci: ["A", "B", "C"],
+        pembahasan: "Terbunuhnya Utsman r.a. (A), Perang Jamal & Siffin (B), serta Tahkim (C) adalah rangkaian peristiwa internal umat Islam abad ke-1 H yang memicu lahirnya Khawarij, Syiah, dan Murji'ah. Perjanjian Hudaibiyah terjadi pada masa Nabi saw., sedangkan penaklukan Konstantinopel terjadi jauh setelah ilmu kalam mapan."
+      },
+      {
+        nomor: 17,
+        tipe: "pg_kompleks",
+        stimulus: "Aliran Khawarij dikenal memiliki doktrin akidah dan politik yang sangat ketat. Untuk menguji ketepatan pemahaman Anda mengenai pokok ajaran Khawarij secara umum, cermati pernyataan-pernyataan di bawah ini.",
+        pertanyaan: "Pernyataan manakah yang merupakan ajaran pokok aliran Khawarij? (Pilih lebih dari satu jawaban yang benar)",
+        opsi: [
+          { id: "A", teks: "Amal perbuatan merupakan bagian integral dari iman; meninggalkan kewajiban atau berbuat dosa besar menggugurkan iman." },
+          { id: "B", teks: "Khalifah harus dipilih secara bebas oleh umat Islam dan tidak disyaratkan berasal dari suku Quraisy." },
+          { id: "C", teks: "Ali bin Abi Thalib, Muawiyah bin Abi Sufyan, Amr bin Ash, dan Abu Musa al-Asy'ari dihukumi kafir karena menerima tahkim." },
+          { id: "D", teks: "Keputusan tentang siapa yang benar atau salah dalam Perang Siffin ditangguhkan hingga hari kiamat." },
+          { id: "E", teks: "Imam umat Islam harus berasal dari garis keturunan Ali bin Abi Thalib dan Fatimah az-Zahra." }
+        ],
+        kunci: ["A", "B", "C"],
+        pembahasan: "Pernyataan A, B, dan C adalah doktrin khas Khawarij. Pernyataan D adalah doktrin Murji'ah, sedangkan pernyataan E adalah doktrin Syiah."
+      },
+      {
+        nomor: 18,
+        tipe: "pg_kompleks",
+        stimulus: "Dalam literatur ilmu kalam, aliran Syiah memiliki konsep-konsep kunci yang membentuk struktur teologinya. Perhatikan daftar istilah dan penjelasan berikut:",
+        pertanyaan: "Pasangan konsep dan penjelasan yang tepat mengenai ajaran pokok aliran Syiah adalah... (Pilih lebih dari satu jawaban yang benar)",
+        opsi: [
+          { id: "A", teks: "Ahlul Bait: Keluarga dekat Nabi Muhammad saw. (khususnya Ali, Fatimah, Hasan, Husain, dan keturunannya) yang dipandang paling berhak memegang otoritas kepemimpinan." },
+          { id: "B", teks: "Imamah: Keyakinan bahwa pengangkatan pemimpin umat setelah wafatnya Nabi saw. ditetapkan berdasarkan wasiat/nash, bukan sekadar pemilihan umum." },
+          { id: "C", teks: "Ghaibah: Keyakinan Syiah Itsna Asyariyah bahwa Imam ke-12 (Muhammad al-Mahdi) menghilang dari pandangan manusia dan akan muncul kembali menjelang akhir zaman." },
+          { id: "D", teks: "Irja': Keyakinan Syiah bahwa pelaku dosa besar otomatis berstatus mukmin sempurna tanpa perlu bertobat." },
+          { id: "E", teks: "Al-Manzilah baina al-Manzilatain: Doktrin utama Syiah bahwa setiap muslim yang berdosa besar berada di posisi tengah antara mukmin dan kafir." }
+        ],
+        kunci: ["A", "B", "C"],
+        pembahasan: "Ahlul Bait (A), Imamah berbasis nash (B), dan Ghaibah Imam ke-12 (C) adalah konsep autentik dalam tradisi Syiah. Adapun Irja' adalah konsep Murji'ah, sedangkan al-Manzilah baina al-Manzilatain adalah doktrin Mu'tazilah."
+      },
+      {
+        nomor: 19,
+        tipe: "pg_kompleks",
+        stimulus: "Cermati kutipan analisis berikut mengenai kemunculan aliran Murji'ah:\n\"Murji'ah lahir sebagai antitesis terhadap sikap ekstrem Khawarij yang mudah mengkafirkan dan sikap fanatisme politik yang memecah belah persatuan umat.\"",
+        pertanyaan: "Manakah karakteristik pemikiran dan tokoh yang tepat terkait aliran Murji'ah? (Pilih lebih dari satu jawaban yang benar)",
+        opsi: [
+          { id: "A", teks: "Tokoh-tokoh yang sering dikaitkan dengan perkembangan pemikiran Murji'ah antara lain al-Hasan bin Muhammad bin al-Hanafiyah, Jahm bin Shafwan, dan Yunus as-Samarri." },
+          { id: "B", teks: "Menempatkan unsur pembenaran hati (tashdiq) dan/atau pengakuan lisan sebagai inti keimanan, terpisah dari amal lahiriah." },
+          { id: "C", teks: "Menolak memberikan vonis kafir kepada sahabat-sahabat Nabi saw. yang terlibat dalam konflik politik masa awal." },
+          { id: "D", teks: "Mewajibkan pemberontakan bersenjata terhadap penguasa muslim yang melakukan kesalahan administratif." },
+          { id: "E", teks: "Menetapkan bahwa iman seseorang tidak mungkin bertambah maupun berkurang menurut kelompok Murji'ah ekstrem." }
+        ],
+        kunci: ["A", "B", "C", "E"],
+        pembahasan: "Pernyataan A, B, C, dan E semuanya benar mengenai tokoh dan doktrin Murji'ah. Pernyataan D keliru karena Murji'ah justru cenderung menghindari konflik bersenjata dan menjaga stabilitas sosial dengan menangguhkan penilaian."
+      },
+      {
+        nomor: 20,
+        tipe: "pg_kompleks",
+        stimulus: "Perhatikan tabel hasil survei literasi sejarah pemikiran Islam di sebuah Madrasah Aliyah yang diikuti oleh 100 siswa kelas XI berikut:\n<table class='w-full text-xs border-collapse border border-slate-300 mt-2'><thead><tr class='bg-slate-100'><th class='border border-slate-300 p-2'>Indikator Pemahaman</th><th class='border border-slate-300 p-2 text-center'>Siswa Paham (%)</th><th class='border border-slate-300 p-2 text-center'>Siswa Keliru (%)</th></tr></thead><tbody><tr><td class='border border-slate-300 p-2'>Membedakan sebab politik & teologis lahirnya ilmu kalam</td><td class='border border-slate-300 p-2 text-center'>85%</td><td class='border border-slate-300 p-2 text-center'>15%</td></tr><tr><td class='border border-slate-300 p-2'>Mengidentifikasi pandangan Khawarij tentang pelaku dosa besar</td><td class='border border-slate-300 p-2 text-center'>90%</td><td class='border border-slate-300 p-2 text-center'>10%</td></tr><tr><td class='border border-slate-300 p-2'>Membedakan Murji'ah Moderat dengan Murji'ah Ekstrem</td><td class='border border-slate-300 p-2 text-center'>55%</td><td class='border border-slate-300 p-2 text-center'>45%</td></tr><tr><td class='border border-slate-300 p-2'>Mengidentifikasi cabang utama Syiah (Zaidiyah, Ismailiyah, Itsna Asyariyah)</td><td class='border border-slate-300 p-2 text-center'>70%</td><td class='border border-slate-300 p-2 text-center'>30%</td></tr></tbody></table>",
+        pertanyaan: "Berdasarkan data numerasi pada tabel di atas, kesimpulan yang sahih dan relevan adalah... (Pilih lebih dari satu jawaban yang benar)",
+        opsi: [
+          { id: "A", teks: "Sebanyak 45 siswa masih mengalami kekeliruan dalam membedakan spektrum moderat dan ekstrem pada aliran Murji'ah." },
+          { id: "B", teks: "Materi tentang pandangan Khawarij mengenai pelaku dosa besar memiliki tingkat pemahaman tertinggi dibandingkan indikator lainnya." },
+          { id: "C", teks: "Jumlah siswa yang keliru pada indikator cabang utama Syiah lebih banyak daripada jumlah siswa yang keliru pada indikator Murji'ah." },
+          { id: "D", teks: "Selisih antara siswa yang paham dan yang keliru pada indikator latar belakang lahirnya ilmu kalam adalah 70 siswa." },
+          { id: "E", teks: "Lebih dari separuh total peserta survei telah memahami keempat indikator materi sejarah ilmu kalam." }
+        ],
+        kunci: ["A", "B", "D", "E"],
+        pembahasan: "Dari 100 siswa: A benar (45% = 45 siswa); B benar (90% tertinggi); C salah (keliru Syiah 30 siswa < keliru Murji'ah 45 siswa); D benar (85 - 15 = 70 siswa); E benar (persentase paham terendah pun 55% > 50%)."
+      },
+
+      // ===================================================================
+      // NOMOR 21 - 22: MENJODOHKAN (MATCHING)
+      // ===================================================================
+      {
+        nomor: 21,
+        tipe: "menjodohkan",
+        stimulus: "Setiap aliran kalam awal memiliki tokoh-tokoh sentral yang merumuskan identitas pemikirannya. Cocokkan nama tokoh pada kolom kiri dengan aliran atau sub-sekte yang tepat pada kolom kanan!",
+        pertanyaan: "Pasangkan setiap tokoh berikut dengan identitas aliran/sub-sektenya secara tepat:",
+        pasangan: [
+          { id: "P1", kiri: "1. Nafi' bin al-Azraq", kunciKanan: "C" },
+          { id: "P2", kiri: "2. Abdullah bin Ibad", kunciKanan: "A" },
+          { id: "P3", kiri: "3. Jahm bin Shafwan", kunciKanan: "D" },
+          { id: "P4", kiri: "4. Zaid bin Ali bin Husain", kunciKanan: "B" }
+        ],
+        pilihanKanan: [
+          { id: "A", teks: "Khawarij Moderat (Al-Ibadiyah)" },
+          { id: "B", teks: "Syiah Zaidiyah (dekat dengan Ahlussunnah)" },
+          { id: "C", teks: "Khawarij Ekstrem (Al-Azariqah)" },
+          { id: "D", teks: "Murji'ah Ekstrem (Jahmiyah)" }
+        ],
+        pembahasan: "1) Nafi' bin al-Azraq adalah pendiri sub-sekte Khawarij paling keras (Al-Azariqah); 2) Abdullah bin Ibad adalah tokoh Khawarij moderat (Al-Ibadiyah); 3) Jahm bin Shafwan adalah tokoh utama Murji'ah ekstrem; 4) Zaid bin Ali adalah tokoh rujukan Syiah Zaidiyah."
+      },
+      {
+        nomor: 22,
+        tipe: "menjodohkan",
+        stimulus: "Perbedaan cara pandang terhadap suatu peristiwa atau konsep teologis melahirkan istilah-istilah khas dalam ilmu kalam. Cocokkan pernyataan kasus/doktrin di sebelah kiri dengan konsep/aliran yang sesuai di sebelah kanan!",
+        pertanyaan: "Pasangkan pernyataan berikut dengan konsep teologis yang tepat:",
+        pasangan: [
+          { id: "P1", kiri: "1. Menolak arbitrase manusia dalam Perang Siffin dengan semboyan 'La hukma illa lillah'.", kunciKanan: "B" },
+          { id: "P2", kiri: "2. Menangguhkan vonis kafir atau mukmin atas pelaku dosa besar kepada keputusan Allah di akhirat.", kunciKanan: "D" },
+          { id: "P3", kiri: "3. Meyakini bahwa kepemimpinan umat pasca-Nabi saw. adalah hak ilahiah Ahlul Bait berdasarkan nash.", kunciKanan: "A" },
+          { id: "P4", kiri: "4. Menggunakan argumen rasional (aqli) dan naqli untuk mempertahankan pokok-pokok akidah Islam.", kunciKanan: "C" }
+        ],
+        pilihanKanan: [
+          { id: "A", teks: "Doktrin Imamah Syiah" },
+          { id: "B", teks: "Sikap Takfir Khawarij" },
+          { id: "C", teks: "Metode Ilmu Kalam" },
+          { id: "D", teks: "Prinsip Irja' Murji'ah" }
+        ],
+        pembahasan: "1) Penolakan tahkim dengan semboyan tersebut adalah ciri sikap takfir Khawarij; 2) Penangguhan hukum hingga akhirat adalah prinsip Irja' Murji'ah; 3) Kepemimpinan Ahlul Bait berbasis nash adalah doktrin Imamah Syiah; 4) Penggunaan dalil aqli dan naqli untuk membela akidah adalah metode Ilmu Kalam."
+      },
+
+      // ===================================================================
+      // NOMOR 23 - 25: BENAR / SALAH
+      // ===================================================================
+      {
+        nomor: 23,
+        tipe: "benar_salah",
+        stimulus: "Sebagian orang beranggapan bahwa ilmu kalam sudah dibukukan secara sistematis sejak zaman Rasulullah saw. di Makkah dengan istilah-istilah seperti Khawarij, Syiah, dan Murji'ah.",
+        pertanyaan: "Tentukan apakah pernyataan berikut BENAR atau SALAH:\n\"Istilah serta sistematisasi perdebatan ilmu kalam mengenai status pelaku dosa besar baru muncul setelah wafatnya Nabi Muhammad saw., khususnya dipicu oleh ketegangan politik akhir masa Khalifah Utsman bin Affan r.a. dan peristiwa tahkim pada Perang Siffin.\"",
+        kunci: "BENAR",
+        pembahasan: "Pernyataan tersebut BENAR. Pada masa Rasulullah saw., setiap persoalan langsung dijawab oleh wahyu sehingga tidak ada perpecahan teologis. Sistematisasi ilmu kalam dan munculnya kelompok Khawarij, Syiah, serta Murji'ah terjadi pascawafatnya Nabi saw., terutama setelah fitnah terbunuhnya Utsman r.a. dan Perang Siffin."
+      },
+      {
+        nomor: 24,
+        tipe: "benar_salah",
+        stimulus: "Dalam kajian aliran-aliran kalam awal, sering terjadi penyamarataan bahwa seluruh aliran Syiah memandang imam-imam mereka sama derajatnya dengan Nabi Muhammad saw. yang menerima wahyu syariat baru, serta seluruhnya mengkafirkan para sahabat Nabi saw.",
+        pertanyaan: "Tentukan apakah pernyataan berikut BENAR atau SALAH:\n\"Seluruh cabang aliran Syiah tanpa terkecuali meyakini bahwa imam-imam mereka menerima wahyu kenabian baru dan menolak keabsahan kekhalifahan Abu Bakar ash-Shiddiq serta Umar bin Khattab r.a.\"",
+        kunci: "SALAH",
+        pembahasan: "Pernyataan tersebut SALAH. Syiah meyakini Nabi Muhammad saw. adalah penutup para nabi (tidak ada wahyu syariat baru). Selain itu, cabang Syiah Zaidiyah secara tegas mengakui keabsahan kekhalifahan Abu Bakar dan Umar r.a. serta tidak mengkafirkan sahabat Nabi."
+      },
+      {
+        nomor: 25,
+        tipe: "benar_salah",
+        stimulus: "Perhatikan kasus berikut: Seorang pelajar memahami ajaran Murji'ah bahwa iman terletak di dalam hati. Lalu ia menyimpulkan bahwa ia bebas meninggalkan salat lima waktu dan menyontek saat ujian karena perbuatan tersebut tidak memengaruhi keimanannya sedikit pun.",
+        pertanyaan: "Tentukan apakah pernyataan evaluasi berikut BENAR atau SALAH:\n\"Kesimpulan pelajar tersebut mencerminkan bahaya pemahaman Murji'ah ekstrem yang memisahkan amal dari iman, sedangkan menurut akidah Islam yang lurus (dan bahkan diakui Murji'ah moderat), perbuatan dosa tetap mendatangkan pertanggungjawaban dan ancaman siksa di akhirat.\"",
+        kunci: "BENAR",
+        pembahasan: "Pernyataan tersebut BENAR. Memisahkan amal sepenuhnya dari konsekuensi keimanan adalah kekeliruan paham Murji'ah ekstrem yang dapat melonggarkan komitmen moral/ibadah. Dalam ajaran Islam yang moderat dan adil, iman menuntut pembuktian amal saleh, dan dosa besar tetap memiliki konsekuensi hukum/siksa di hadapan Allah swt."
+      }
+    ];
+  </script>
+
+  <!-- ===================================================================== -->
+  <!-- LOGIKA UTAMA APLIKASI CBT                                             -->
+  <!-- ===================================================================== -->
+  <script>
+    (function () {
+      "use strict";
+
+      // State Aplikasi
+      let state = {
+        view: "login", // login | exam | result | teacher
+        student: { nama: "", kelas: "", absen: "" },
+        currentIndex: 0,
+        answers: {},   // { [nomor]: value }
+        locked: {},    // { [nomor]: boolean }
+        timeLeft: KONFIGURASI_UJIAN.DURASI_MENIT * 60,
+        startTime: null,
+        submitted: false,
+        refleksi: { mudah: "", sulit: "" }
+      };
+
+      let timerInterval = null;
+      let storageAvailable = true;
+
+      // Cek ketersediaan LocalStorage
+      function checkStorage() {
+        try {
+          const testKey = "__test_storage__";
+          localStorage.setItem(testKey, "1");
+          localStorage.removeItem(testKey);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      // Helper DOM
+      const $ = (id) => document.getElementById(id);
+
+      // Inisialisasi Awal
+      function init() {
+        storageAvailable = checkStorage();
+        if (!storageAvailable) {
+          $("storage-warning").classList.remove("hidden");
+        }
+
+        // Set label durasi pada halaman login
+        $("label-durasi-info").textContent = `${KONFIGURASI_UJIAN.DURASI_MENIT} menit`;
+
+        // Isi dropdown kelas (Login & Filter Guru)
+        const selectKelas = $("input-kelas");
+        const filterKelas = $("filter-kelas");
+        KONFIGURASI_UJIAN.DAFTAR_KELAS.forEach((kls) => {
+          const opt1 = document.createElement("option");
+          opt1.value = kls;
+          opt1.textContent = kls;
+          selectKelas.appendChild(opt1);
+
+          const opt2 = document.createElement("option");
+          opt2.value = kls;
+          opt2.textContent = kls;
+          filterKelas.appendChild(opt2);
+        });
+
+        // Cek apakah ada sesi ujian yang belum selesai tersimpan di LocalStorage
+        if (storageAvailable) {
+          const savedProgres = localStorage.getItem(KONFIGURASI_UJIAN.STORAGE_KEY_PROGRES);
+          if (savedProgres) {
+            try {
+              const parsed = JSON.parse(savedProgres);
+              if (parsed && parsed.student && parsed.student.nama && !parsed.submitted && parsed.timeLeft > 0) {
+                state = parsed;
+                mulaiSesiUjian(true);
+                return;
+              }
+            } catch (e) {
+              localStorage.removeItem(KONFIGURASI_UJIAN.STORAGE_KEY_PROGRES);
+            }
+          }
+        }
+
+        bindEvents();
+      }
+
+      // Simpan progres sementara ke LocalStorage
+      function saveProgress() {
+        if (!storageAvailable) return;
+        try {
+          localStorage.setItem(KONFIGURASI_UJIAN.STORAGE_KEY_PROGRES, JSON.stringify(state));
+        } catch (e) {
+          // Abaikan jika kuota penuh
+        }
+      }
+
+      function clearProgress() {
+        if (!storageAvailable) return;
+        localStorage.removeItem(KONFIGURASI_UJIAN.STORAGE_KEY_PROGRES);
+      }
+
+      // Ganti tampilan halaman
+      function switchView(viewName) {
+        state.view = viewName;
+        ["view-login", "view-exam", "view-result", "view-teacher"].forEach((id) => {
+          $(id).classList.add("hidden");
+        });
+        $(`view-${viewName}`).classList.remove("hidden");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+
+      // Validasi & Submit Form Login Siswa
+      function handleLoginSubmit(e) {
+        e.preventDefault();
+        const nama = $("input-nama").value.trim();
+        const kelas = $("input-kelas").value;
+        const absenRaw = $("input-absen").value.trim();
+        const absenNum = parseInt(absenRaw, 10);
+
+        let valid = true;
+
+        // Reset error
+        ["err-nama", "err-kelas", "err-absen"].forEach((id) => $(id).classList.add("hidden"));
+
+        if (nama.length < 3) {
+          $("err-nama").textContent = "Nama lengkap wajib diisi minimal 3 karakter.";
+          $("err-nama").classList.remove("hidden");
+          valid = false;
+        }
+
+        if (!kelas) {
+          $("err-kelas").textContent = "Silakan pilih kelas Anda.";
+          $("err-kelas").classList.remove("hidden");
+          valid = false;
+        }
+
+        if (!absenRaw || isNaN(absenNum) || absenNum < 1 || absenNum > 45 || String(absenNum) !== absenRaw) {
+          $("err-absen").textContent = "Nomor absen harus berupa angka bulat antara 1 sampai 45.";
+          $("err-absen").classList.remove("hidden");
+          valid = false;
+        }
+
+        if (!valid) return;
+
+        // Reset state baru
+        state = {
+          view: "exam",
+          student: { nama, kelas, absen: absenNum },
+          currentIndex: 0,
+          answers: {},
+          locked: {},
+          timeLeft: KONFIGURASI_UJIAN.DURASI_MENIT * 60,
+          startTime: Date.now(),
+          submitted: false,
+          refleksi: { mudah: "", sulit: "" }
+        };
+
+        saveProgress();
+        mulaiSesiUjian(false);
+      }
+
+      // Mulai tampilan ujian & timer
+      function mulaiSesiUjian(isResume) {
+        bindEvents();
+        switchView("exam");
+
+        // Tampilkan identitas siswa
+        const initials = state.student.nama
+          .split(" ")
+          .slice(0, 2)
+          .map((n) => n[0]?.toUpperCase() || "")
+          .join("");
+        $("exam-avatar").textContent = initials || "AA";
+        $("exam-student-name").textContent = state.student.nama;
+        $("exam-student-class").textContent = `Kelas ${state.student.kelas}`;
+        $("exam-student-absen").textContent = state.student.absen;
+
+        renderNavGrid();
+        renderQuestion(state.currentIndex);
+        updateLockedCounter();
+        startTimer();
+      }
+
+      // Timer Hitung Mundur
+      function startTimer() {
+        if (timerInterval) clearInterval(timerInterval);
+        updateTimerDisplay();
+
+        timerInterval = setInterval(() => {
+          if (state.submitted) {
+            clearInterval(timerInterval);
+            return;
+          }
+
+          state.timeLeft -= 1;
+          updateTimerDisplay();
+          saveProgress();
+
+          if (state.timeLeft <= 0) {
+            clearInterval(timerInterval);
+            handleTimeUp();
+          }
+        }, 1000);
+      }
+
+      function updateTimerDisplay() {
+        const sec = Math.max(0, state.timeLeft);
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        $("timer-display").textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+
+        const timerBox = $("timer-box");
+        const timerIcon = $("timer-icon");
+        if (sec <= 300) { // Peringatan 5 menit terakhir
+          timerBox.classList.remove("bg-slate-900");
+          timerBox.classList.add("bg-red-700");
+          timerIcon.classList.remove("text-emerald-400");
+          timerIcon.classList.add("text-amber-200", "animate-bounce");
+        } else {
+          timerBox.classList.add("bg-slate-900");
+          timerBox.classList.remove("bg-red-700");
+          timerIcon.classList.add("text-emerald-400");
+          timerIcon.classList.remove("text-amber-200", "animate-bounce");
+        }
+      }
+
+      // Penanganan Waktu Habis
+      function handleTimeUp() {
+        // Kunci otomatis semua soal (yang belum dikunci dianggap terkunci dengan jawaban terakhir/kosong)
+        BANK_SOAL.forEach((soal) => {
+          if (!state.locked[soal.nomor]) {
+            state.locked[soal.nomor] = true;
+          }
+        });
+        saveProgress();
+        renderNavGrid();
+        renderQuestion(state.currentIndex);
+        updateLockedCounter();
+
+        // Buka modal refleksi wajib sebelum menampilkan nilai
+        $("refleksi-subtitle").textContent = "Waktu pengerjaan telah habis! Seluruh jawaban telah dikunci otomatis. Silakan isi refleksi berikut untuk melihat hasil akhir.";
+        $("btn-batal-refleksi").classList.add("hidden"); // Tidak bisa kembali ke soal karena waktu habis
+        $("modal-refleksi").classList.remove("hidden");
+      }
+
+      // Render Grid Navigasi 1-25
+      function renderNavGrid() {
+        const grid = $("nav-grid");
+        grid.innerHTML = "";
+
+        BANK_SOAL.forEach((soal, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = soal.nomor;
+
+          const isCurrent = idx === state.currentIndex;
+          const isLocked = !!state.locked[soal.nomor];
+          const hasAns = hasAnswer(soal);
+
+          let baseClass = "h-9 rounded-lg font-bold text-xs transition flex items-center justify-center border ";
+          if (isLocked) {
+            baseClass += "bg-madrasah-600 text-white border-madrasah-700 ";
+          } else if (hasAns) {
+            baseClass += "bg-amber-100 text-amber-900 border-amber-400 ";
+          } else {
+            baseClass += "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200 ";
+          }
+
+          if (isCurrent) {
+            baseClass += "ring-2 ring-offset-1 ring-slate-900 ";
+          }
+
+          btn.className = baseClass;
+          btn.addEventListener("click", () => {
+            state.currentIndex = idx;
+            saveProgress();
+            renderNavGrid();
+            renderQuestion(idx);
+          });
+
+          grid.appendChild(btn);
+        });
+      }
+
+      // Cek apakah soal sudah memiliki input jawaban
+      function hasAnswer(soal) {
+        const ans = state.answers[soal.nomor];
+        if (soal.tipe === "pg_tunggal" || soal.tipe === "benar_salah") {
+          return typeof ans === "string" && ans.length > 0;
+        }
+        if (soal.tipe === "pg_kompleks") {
+          return Array.isArray(ans) && ans.length > 0;
+        }
+        if (soal.tipe === "menjodohkan") {
+          if (!ans || typeof ans !== "object") return false;
+          // Minimal semua pasangan terisi untuk dianggap lengkap
+          return soal.pasangan.every((p) => ans[p.id] && ans[p.id].length > 0);
+        }
+        return false;
+      }
+
+      // Evaluasi Kebenaran 1 Soal
+      function evaluateQuestion(soal) {
+        const ans = state.answers[soal.nomor];
+        if (!ans) return false;
+
+        if (soal.tipe === "pg_tunggal" || soal.tipe === "benar_salah") {
+          return ans === soal.kunci;
+        }
+
+        if (soal.tipe === "pg_kompleks") {
+          if (!Array.isArray(ans)) return false;
+          if (ans.length !== soal.kunci.length) return false;
+          const sortedAns = [...ans].sort();
+          const sortedKunci = [...soal.kunci].sort();
+          return sortedAns.every((val, i) => val === sortedKunci[i]);
+        }
+
+        if (soal.tipe === "menjodohkan") {
+          if (typeof ans !== "object") return false;
+          return soal.pasangan.every((p) => ans[p.id] === p.kunciKanan);
+        }
+
+        return false;
+      }
+
+      // Render Soal Aktif
+      function renderQuestion(index) {
+        const soal = BANK_SOAL[index];
+        const isLocked = !!state.locked[soal.nomor];
+
+        $("soal-nomor").textContent = soal.nomor;
+
+        // Label Tipe Soal
+        const tipeLabels = {
+          pg_tunggal: "Pilihan Ganda Tunggal (Pilih 1)",
+          pg_kompleks: "Pilihan Ganda Kompleks (Pilih > 1)",
+          menjodohkan: "Menjodohkan Pasangan",
+          benar_salah: "Benar / Salah"
+        };
+        $("soal-tipe-badge").textContent = tipeLabels[soal.tipe] || soal.tipe;
+
+        // Status Soal
+        const statusBadge = $("soal-status-badge");
+        if (isLocked) {
+          statusBadge.textContent = "Sudah Dikunci";
+          statusBadge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-madrasah-100 text-madrasah-800 border border-madrasah-300";
+        } else if (hasAnswer(soal)) {
+          statusBadge.textContent = "Terisi (Belum Dikunci)";
+          statusBadge.className = "text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300";
+        } else {
+          statusBadge.textContent = "Belum Dijawab";
+          statusBadge.className = "text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-200 text-slate-700";
+        }
+
+        // Stimulus
+        const stimBox = $("soal-stimulus-box");
+        if (soal.stimulus) {
+          stimBox.innerHTML = soal.stimulus.replace(/\n/g, "<br>");
+          stimBox.classList.remove("hidden");
+        } else {
+          stimBox.classList.add("hidden");
+        }
+
+        // Pertanyaan
+        $("soal-pertanyaan").innerHTML = soal.pertanyaan.replace(/\n/g, "<br>");
+
+        // Container Opsi
+        const container = $("soal-opsi-container");
+        container.innerHTML = "";
+
+        if (soal.tipe === "pg_tunggal") {
+          renderOpsiPgTunggal(soal, container, isLocked);
+        } else if (soal.tipe === "pg_kompleks") {
+          renderOpsiPgKompleks(soal, container, isLocked);
+        } else if (soal.tipe === "menjodohkan") {
+          renderOpsiMenjodohkan(soal, container, isLocked);
+        } else if (soal.tipe === "benar_salah") {
+          renderOpsiBenarSalah(soal, container, isLocked);
+        }
+
+        // Tombol Kunci Jawaban
+        const btnLock = $("btn-kunci-jawaban");
+        if (isLocked) {
+          btnLock.disabled = true;
+          btnLock.innerHTML = '<i class="fa-solid fa-lock"></i><span>Jawaban Terkunci</span>';
+          $("lock-hint").innerHTML = '<i class="fa-solid fa-shield-check text-madrasah-600 mr-1"></i> Jawaban telah dikunci dan tidak dapat diubah.';
+        } else {
+          btnLock.disabled = !hasAnswer(soal);
+          btnLock.innerHTML = '<i class="fa-solid fa-lock"></i><span>Kunci Jawaban</span>';
+          $("lock-hint").innerHTML = '<i class="fa-solid fa-circle-info text-slate-400 mr-1"></i> Pilih/isi jawaban lalu klik <strong>Kunci Jawaban</strong> untuk melihat pembahasan.';
+        }
+
+        // Umpan Balik & Pembahasan
+        const fbBox = $("feedback-box");
+        if (isLocked) {
+          const isCorrect = evaluateQuestion(soal);
+          fbBox.classList.remove("hidden");
+          if (isCorrect) {
+            fbBox.className = "rounded-xl p-4 border border-emerald-300 bg-emerald-50 text-sm space-y-2";
+            $("feedback-header").className = "flex items-center gap-2 font-bold text-base text-emerald-800";
+            $("feedback-header").innerHTML = '<i class="fa-solid fa-circle-check text-emerald-600 text-lg"></i><span>Jawaban Anda Benar!</span>';
+          } else {
+            fbBox.className = "rounded-xl p-4 border border-red-300 bg-red-50 text-sm space-y-2";
+            $("feedback-header").className = "flex items-center gap-2 font-bold text-base text-red-800";
+            $("feedback-header").innerHTML = `<i class="fa-solid fa-circle-xmark text-red-600 text-lg"></i><span>Jawaban Kurang Tepat (Kunci: ${formatKunciText(soal)})</span>`;
+          }
+          $("feedback-pembahasan").innerHTML = `<strong>Pembahasan:</strong> ${soal.pembahasan}`;
+        } else {
+          fbBox.classList.add("hidden");
+        }
+
+        // Navigasi Prev / Next
+        $("btn-prev").disabled = index === 0;
+        $("btn-next").disabled = index === BANK_SOAL.length - 1;
+      }
+
+      // Render Opsi 1: PG Tunggal
+      function renderOpsiPgTunggal(soal, container, isLocked) {
+        const currentAns = state.answers[soal.nomor] || "";
+        soal.opsi.forEach((opt) => {
+          const isSelected = currentAns === opt.id;
+          const label = document.createElement("label");
+          let style = "flex items-start gap-3 p-3.5 rounded-xl border text-sm transition cursor-pointer ";
+          if (isLocked) {
+            style += "cursor-not-allowed ";
+            if (opt.id === soal.kunci) {
+              style += "bg-emerald-50 border-emerald-500 text-emerald-950 font-medium ";
+            } else if (isSelected && opt.id !== soal.kunci) {
+              style += "bg-red-50 border-red-400 text-red-950 ";
+            } else {
+              style += "bg-slate-50 border-slate-200 text-slate-500 ";
+            }
+          } else {
+            if (isSelected) {
+              style += "bg-madrasah-50 border-madrasah-600 text-slate-900 font-medium ring-1 ring-madrasah-600 ";
+            } else {
+              style += "bg-white border-slate-200 hover:bg-slate-50 text-slate-700 ";
+            }
+          }
+          label.className = style;
+
+          const radio = document.createElement("input");
+          radio.type = "radio";
+          radio.name = `soal_${soal.nomor}`;
+          radio.value = opt.id;
+          radio.checked = isSelected;
+          radio.disabled = isLocked;
+          radio.className = "mt-1 accent-madrasah-700";
+
+          radio.addEventListener("change", () => {
+            if (isLocked) return;
+            state.answers[soal.nomor] = opt.id;
+            saveProgress();
+            renderNavGrid();
+            renderQuestion(state.currentIndex);
+          });
+
+          const badge = document.createElement("span");
+          badge.className = `w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold shrink-0 ${isSelected ? "bg-madrasah-700 text-white" : "bg-slate-100 text-slate-700"}`;
+          badge.textContent = opt.id;
+
+          const textSpan = document.createElement("span");
+          textSpan.className = "leading-relaxed";
+          textSpan.innerHTML = opt.teks;
+
+          label.appendChild(radio);
+          label.appendChild(badge);
+          label.appendChild(textSpan);
+          container.appendChild(label);
+        });
+      }
+
+      // Render Opsi 2: PG Kompleks
+      function renderOpsiPgKompleks(soal, container, isLocked) {
+        const info = document.createElement("p");
+        info.className = "text-xs font-semibold text-blue-700 bg-blue-50 px-3 py-2 rounded-lg border border-blue-200";
+        info.innerHTML = '<i class="fa-solid fa-square-check mr-1"></i> Centang <strong>semua</strong> pernyataan yang benar (jawaban benar apabila seluruh pilihan tepat).';
+        container.appendChild(info);
+
+        const currentAns = Array.isArray(state.answers[soal.nomor]) ? state.answers[soal.nomor] : [];
+
+        soal.opsi.forEach((opt) => {
+          const isChecked = currentAns.includes(opt.id);
+          const isKey = soal.kunci.includes(opt.id);
+
+          const label = document.createElement("label");
+          let style = "flex items-start gap-3 p-3.5 rounded-xl border text-sm transition cursor-pointer ";
+          if (isLocked) {
+            style += "cursor-not-allowed ";
+            if (isKey) {
+              style += "bg-emerald-50 border-emerald-500 text-emerald-950 font-medium ";
+            } else if (isChecked && !isKey) {
+              style += "bg-red-50 border-red-400 text-red-950 ";
+            } else {
+              style += "bg-slate-50 border-slate-200 text-slate-500 ";
+            }
+          } else {
+            if (isChecked) {
+              style += "bg-madrasah-50 border-madrasah-600 text-slate-900 font-medium ring-1 ring-madrasah-600 ";
+            } else {
+              style += "bg-white border-slate-200 hover:bg-slate-50 text-slate-700 ";
+            }
+          }
+          label.className = style;
+
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.value = opt.id;
+          checkbox.checked = isChecked;
+          checkbox.disabled = isLocked;
+          checkbox.className = "mt-1 w-4 h-4 accent-madrasah-700 rounded";
+
+          checkbox.addEventListener("change", () => {
+            if (isLocked) return;
+            let updated = Array.isArray(state.answers[soal.nomor]) ? [...state.answers[soal.nomor]] : [];
+            if (checkbox.checked) {
+              if (!updated.includes(opt.id)) updated.push(opt.id);
+            } else {
+              updated = updated.filter((item) => item !== opt.id);
+            }
+            state.answers[soal.nomor] = updated;
+            saveProgress();
+            renderNavGrid();
+            renderQuestion(state.currentIndex);
+          });
+
+          const badge = document.createElement("span");
+          badge.className = `w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold shrink-0 ${isChecked ? "bg-madrasah-700 text-white" : "bg-slate-100 text-slate-700"}`;
+          badge.textContent = opt.id;
+
+          const textSpan = document.createElement("span");
+          textSpan.className = "leading-relaxed";
+          textSpan.innerHTML = opt.teks;
+
+          label.appendChild(checkbox);
+          label.appendChild(badge);
+          label.appendChild(textSpan);
+          container.appendChild(label);
+        });
+      }
+
+      // Render Opsi 3: Menjodohkan
+      function renderOpsiMenjodohkan(soal, container, isLocked) {
+        const info = document.createElement("p");
+        info.className = "text-xs font-semibold text-blue-700 bg-blue-50 px-3 py-2 rounded-lg border border-blue-200";
+        info.innerHTML = '<i class="fa-solid fa-arrows-left-right mr-1"></i> Pilih pasangan yang paling tepat pada menu dropdown di sebelah kanan setiap pernyataan.';
+        container.appendChild(info);
+
+        const currentAns = state.answers[soal.nomor] || {};
+
+        const listDiv = document.createElement("div");
+        listDiv.className = "space-y-3";
+
+        soal.pasangan.forEach((item) => {
+          const row = document.createElement("div");
+          const selectedVal = currentAns[item.id] || "";
+          const isPairCorrect = selectedVal === item.kunciKanan;
+
+          let rowStyle = "p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm ";
+          if (isLocked) {
+            rowStyle += isPairCorrect ? "bg-emerald-50 border-emerald-400 " : "bg-red-50 border-red-300 ";
+          } else {
+            rowStyle += selectedVal ? "bg-madrasah-50/40 border-madrasah-400 " : "bg-white border-slate-200 ";
+          }
+          row.className = rowStyle;
+
+          const leftText = document.createElement("div");
+          leftText.className = "font-medium text-slate-800 sm:w-1/2";
+          leftText.textContent = item.kiri;
+
+          const rightBox = document.createElement("div");
+          rightBox.className = "sm:w-1/2";
+
+          const select = document.createElement("select");
+          select.disabled = isLocked;
+          select.className = "w-full px-3 py-2 rounded-lg border border-slate-300 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-madrasah-500 disabled:bg-slate-100";
+
+          const defaultOpt = document.createElement("option");
+          defaultOpt.value = "";
+          defaultOpt.textContent = "-- Pilih Pasangan --";
+          select.appendChild(defaultOpt);
+
+          soal.pilihanKanan.forEach((pk) => {
+            const opt = document.createElement("option");
+            opt.value = pk.id;
+            opt.textContent = `${pk.id}. ${pk.teks}`;
+            if (selectedVal === pk.id) opt.selected = true;
+            select.appendChild(opt);
+          });
+
+          select.addEventListener("change", () => {
+            if (isLocked) return;
+            if (!state.answers[soal.nomor]) state.answers[soal.nomor] = {};
+            state.answers[soal.nomor][item.id] = select.value;
+            saveProgress();
+            renderNavGrid();
+            renderQuestion(state.currentIndex);
+          });
+
+          rightBox.appendChild(select);
+          row.appendChild(leftText);
+          row.appendChild(rightBox);
+          listDiv.appendChild(row);
+        });
+
+        container.appendChild(listDiv);
+      }
+
+      // Render Opsi 4: Benar / Salah
+      function renderOpsiBenarSalah(soal, container, isLocked) {
+        const currentAns = state.answers[soal.nomor] || "";
+        const choices = [
+          { id: "BENAR", label: "BENAR", icon: "fa-circle-check" },
+          { id: "SALAH", label: "SALAH", icon: "fa-circle-xmark" }
+        ];
+
+        const grid = document.createElement("div");
+        grid.className = "grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1";
+
+        choices.forEach((ch) => {
+          const isSelected = currentAns === ch.id;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.disabled = isLocked;
+
+          let style = "p-4 rounded-xl border-2 font-bold text-sm flex items-center justify-center gap-2.5 transition ";
+          if (isLocked) {
+            style += "cursor-not-allowed ";
+            if (ch.id === soal.kunci) {
+              style += "bg-emerald-50 border-emerald-600 text-emerald-800 ";
+            } else if (isSelected && ch.id !== soal.kunci) {
+              style += "bg-red-50 border-red-500 text-red-800 ";
+            } else {
+              style += "bg-slate-50 border-slate-200 text-slate-400 ";
+            }
+          } else {
+            if (isSelected) {
+              style += "bg-madrasah-700 border-madrasah-700 text-white shadow-sm ";
+            } else {
+              style += "bg-white border-slate-200 hover:border-madrasah-500 text-slate-700 ";
+            }
+          }
+
+          btn.className = style;
+          btn.innerHTML = `<i class="fa-solid ${ch.icon} text-base"></i><span>${ch.label}</span>`;
+
+          btn.addEventListener("click", () => {
+            if (isLocked) return;
+            state.answers[soal.nomor] = ch.id;
+            saveProgress();
+            renderNavGrid();
+            renderQuestion(state.currentIndex);
+          });
+
+          grid.appendChild(btn);
+        });
+
+        container.appendChild(grid);
+      }
+
+      // Format teks kunci jawaban untuk ditampilkan di feedback / rekap
+      function formatKunciText(soal) {
+        if (soal.tipe === "pg_tunggal" || soal.tipe === "benar_salah") {
+          return soal.kunci;
+        }
+        if (soal.tipe === "pg_kompleks") {
+          return soal.kunci.join(", ");
+        }
+        if (soal.tipe === "menjodohkan") {
+          return soal.pasangan.map((p, idx) => `${idx + 1}→${p.kunciKanan}`).join("; ");
+        }
+        return "-";
+      }
+
+      function formatStudentAnswerText(soal) {
+        const ans = state.answers[soal.nomor];
+        if (!ans) return "(Kosong)";
+        if (soal.tipe === "pg_tunggal" || soal.tipe === "benar_salah") {
+          return ans;
+        }
+        if (soal.tipe === "pg_kompleks") {
+          return ans.length ? [...ans].sort().join(", ") : "(Kosong)";
+        }
+        if (soal.tipe === "menjodohkan") {
+          return soal.pasangan.map((p, idx) => `${idx + 1}→${ans[p.id] || "-"}`).join("; ");
+        }
+        return "-";
+      }
+
+      // Kunci Jawaban Soal Aktif
+      function handleLockAnswer() {
+        const soal = BANK_SOAL[state.currentIndex];
+        if (state.locked[soal.nomor] || !hasAnswer(soal)) return;
+
+        state.locked[soal.nomor] = true;
+        saveProgress();
+        renderNavGrid();
+        renderQuestion(state.currentIndex);
+        updateLockedCounter();
+      }
+
+      // Update Penghitung Terkunci & Tombol Selesai
+      function updateLockedCounter() {
+        const lockedCount = Object.keys(state.locked).filter((k) => state.locked[k]).length;
+        $("exam-locked-count").textContent = lockedCount;
+
+        const btnSelesai = $("btn-selesai-refleksi");
+        const hint = $("selesai-hint");
+        if (lockedCount === BANK_SOAL.length) {
+          btnSelesai.disabled = false;
+          hint.textContent = "Seluruh 25 soal sudah dikunci. Klik tombol di atas untuk mengisi refleksi.";
+          hint.classList.remove("text-slate-500");
+          hint.classList.add("text-emerald-700", "font-semibold");
+        } else {
+          btnSelesai.disabled = true;
+          hint.textContent = `Tersisa ${BANK_SOAL.length - lockedCount} soal lagi yang belum dikunci.`;
+          hint.classList.add("text-slate-500");
+          hint.classList.remove("text-emerald-700", "font-semibold");
+        }
+      }
+
+      // Submit Refleksi & Hitung Hasil Akhir
+      function handleRefleksiSubmit(e) {
+        e.preventDefault();
+        if (state.submitted) return; // Cegah pengiriman ganda
+
+        const mudah = $("refleksi-mudah").value.trim();
+        const sulit = $("refleksi-sulit").value.trim();
+
+        if (!mudah || !sulit) {
+          $("err-refleksi").textContent = "Kedua pertanyaan refleksi wajib diisi sebelum mengirim hasil.";
+          $("err-refleksi").classList.remove("hidden");
+          return;
+        }
+
+        $("err-refleksi").classList.add("hidden");
+        state.submitted = true;
+        state.refleksi = { mudah, sulit };
+
+        if (timerInterval) clearInterval(timerInterval);
+
+        // Hitung skor akhir (Skala 0 - 100)
+        let jumlahBenar = 0;
+        BANK_SOAL.forEach((soal) => {
+          if (evaluateQuestion(soal)) jumlahBenar += 1;
+        });
+        const jumlahSalah = BANK_SOAL.length - jumlahBenar;
+        const nilaiAkhir = Math.round((jumlahBenar / BANK_SOAL.length) * 100);
+
+        // Hitung waktu pengerjaan
+        const totalDetikTerpakai = Math.max(1, (KONFIGURASI_UJIAN.DURASI_MENIT * 60) - Math.max(0, state.timeLeft));
+        const menitPakai = Math.floor(totalDetikTerpakai / 60);
+        const detikPakai = totalDetikTerpakai % 60;
+        const durasiText = `${menitPakai}m ${detikPakai}d`;
+
+        // Simpan ke Rekap LocalStorage Guru
+        const record = {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: new Date().toLocaleString("id-ID"),
+          nama: state.student.nama,
+          kelas: state.student.kelas,
+          absen: state.student.absen,
+          durasi: durasiText,
+          benar: jumlahBenar,
+          salah: jumlahSalah,
+          nilai: nilaiAkhir,
+          refleksiMudah: mudah,
+          refleksiSulit: sulit
+        };
+
+        saveToTeacherRekap(record);
+        clearProgress();
+
+        // Tutup modal refleksi & tampilkan halaman hasil
+        $("modal-refleksi").classList.add("hidden");
+        renderResultView(record);
+        switchView("result");
+      }
+
+      function saveToTeacherRekap(record) {
+        if (!storageAvailable) return;
+        try {
+          const existing = JSON.parse(localStorage.getItem(KONFIGURASI_UJIAN.STORAGE_KEY_REKAP) || "[]");
+          existing.push(record);
+          localStorage.setItem(KONFIGURASI_UJIAN.STORAGE_KEY_REKAP, JSON.stringify(existing));
+        } catch (e) {
+          // Abaikan jika error storage
+        }
+      }
+
+      // Render Halaman Hasil Siswa
+      function renderResultView(record) {
+        $("res-nama").textContent = record.nama;
+        $("res-meta").textContent = `Kelas ${record.kelas} • No. Absen ${record.absen} • Waktu Pengerjaan: ${record.durasi}`;
+        $("res-nilai").textContent = record.nilai;
+        $("res-benar").textContent = record.benar;
+        $("res-jumlah-benar").textContent = record.benar;
+        $("res-jumlah-salah").textContent = record.salah;
+        $("res-refleksi-mudah").textContent = `"${record.refleksiMudah}"`;
+        $("res-refleksi-sulit").textContent = `"${record.refleksiSulit}"`;
+
+        const tbody = $("res-detail-tbody");
+        tbody.innerHTML = "";
+
+        const tipeShort = {
+          pg_tunggal: "PG Tunggal",
+          pg_kompleks: "PG Kompleks",
+          menjodohkan: "Menjodohkan",
+          benar_salah: "Benar / Salah"
+        };
+
+        BANK_SOAL.forEach((soal) => {
+          const isCorrect = evaluateQuestion(soal);
+          const tr = document.createElement("tr");
+          tr.className = isCorrect ? "bg-white" : "bg-red-50/30";
+
+          tr.innerHTML = `
+            <td class="py-2.5 px-3 text-center font-bold text-slate-700">${soal.nomor}</td>
+            <td class="py-2.5 px-3 text-slate-600">${tipeShort[soal.tipe]}</td>
+            <td class="py-2.5 px-3 font-medium ${isCorrect ? "text-emerald-700" : "text-red-700"}">${formatStudentAnswerText(soal)}</td>
+            <td class="py-2.5 px-3 font-semibold text-slate-800">${formatKunciText(soal)}</td>
+            <td class="py-2.5 px-3 text-center">
+              ${isCorrect
+                ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">Benar</span>'
+                : '<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold text-[11px]">Salah</span>'
+              }
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }
+
+      // ===================================================================
+      // LOGIKA DASBOR GURU
+      // ===================================================================
+      function getTeacherData() {
+        if (!storageAvailable) return [];
+        try {
+          return JSON.parse(localStorage.getItem(KONFIGURASI_UJIAN.STORAGE_KEY_REKAP) || "[]");
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function renderTeacherDashboard() {
+        const allData = getTeacherData();
+        const searchTerm = $("filter-search").value.trim().toLowerCase();
+        const kelasFilter = $("filter-kelas").value;
+
+        const filtered = allData.filter((item) => {
+          const matchKelas = kelasFilter === "ALL" || item.kelas === kelasFilter;
+          const matchSearch =
+            !searchTerm ||
+            item.nama.toLowerCase().includes(searchTerm) ||
+            (item.refleksiMudah && item.refleksiMudah.toLowerCase().includes(searchTerm)) ||
+            (item.refleksiSulit && item.refleksiSulit.toLowerCase().includes(searchTerm));
+          return matchKelas && matchSearch;
+        });
+
+        // Statistik
+        $("stat-total").textContent = filtered.length;
+        if (filtered.length > 0) {
+          const scores = filtered.map((d) => Number(d.nilai) || 0);
+          const sum = scores.reduce((a, b) => a + b, 0);
+          $("stat-avg").textContent = (sum / scores.length).toFixed(1);
+          $("stat-max").textContent = Math.max(...scores);
+          $("stat-min").textContent = Math.min(...scores);
+        } else {
+          $("stat-avg").textContent = "0";
+          $("stat-max").textContent = "0";
+          $("stat-min").textContent = "0";
+        }
+
+        // Tabel Rekap
+        const tbody = $("teacher-tbody");
+        tbody.innerHTML = "";
+
+        if (filtered.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="8" class="py-8 text-center text-slate-500">
+                Belum ada data hasil ujian siswa yang sesuai filter.
+              </td>
+            </tr>
+          `;
+          return;
+        }
+
+        filtered.forEach((item, index) => {
+          const tr = document.createElement("tr");
+          tr.className = "hover:bg-slate-50 align-top";
+          tr.innerHTML = `
+            <td class="py-3 px-3 text-center font-semibold text-slate-600">${index + 1}</td>
+            <td class="py-3 px-3">
+              <div class="font-bold text-slate-800">${escapeHtml(item.nama)}</div>
+              <div class="text-[10px] text-slate-400">${escapeHtml(item.timestamp || "")}</div>
+            </td>
+            <td class="py-3 px-3 font-medium text-slate-700">${escapeHtml(item.kelas)}</td>
+            <td class="py-3 px-3 text-center font-semibold text-slate-700">${item.absen}</td>
+            <td class="py-3 px-3 text-slate-600">${escapeHtml(item.durasi)}</td>
+            <td class="py-3 px-3 text-center">
+              <span class="text-emerald-700 font-bold">${item.benar}</span> / <span class="text-red-600 font-bold">${item.salah}</span>
+            </td>
+            <td class="py-3 px-3 text-center">
+              <span class="px-2.5 py-1 rounded-lg font-extrabold ${item.nilai >= 75 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${item.nilai}</span>
+            </td>
+            <td class="py-3 px-3 text-[11px] space-y-1 max-w-xs">
+              <div><strong class="text-emerald-700">Mudah:</strong> ${escapeHtml(item.refleksiMudah)}</div>
+              <div><strong class="text-amber-700">Sulit:</strong> ${escapeHtml(item.refleksiSulit)}</div>
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+      }
+
+      // Ekspor CSV Kompatibel Excel (menggunakan UTF-8 BOM & pemisah titik koma/koma standar)
+      function exportToCSV() {
+        const data = getTeacherData();
+        if (data.length === 0) {
+          alert("Belum ada data siswa untuk diekspor.");
+          return;
+        }
+
+        const headers = [
+          "No",
+          "Waktu Selesai",
+          "Nama Lengkap",
+          "Kelas",
+          "No Absen",
+          "Durasi Pengerjaan",
+          "Jumlah Benar",
+          "Jumlah Salah",
+          "Nilai Akhir (0-100)",
+          "Refleksi: Materi Paling Mudah",
+          "Refleksi: Bagian Masih Sulit"
+        ];
+
+        const rows = data.map((item, idx) => [
+          idx + 1,
+          item.timestamp || "",
+          item.nama,
+          item.kelas,
+          item.absen,
+          item.durasi,
+          item.benar,
+          item.salah,
+          item.nilai,
+          item.refleksiMudah,
+          item.refleksiSulit
+        ]);
+
+        const csvEscape = (val) => {
+          const str = String(val ?? "").replace(/"/g, '""');
+          return `"${str}"`;
+        };
+
+        // Menggunakan BOM \uFEFF agar Excel membaca karakter UTF-8 dengan sempurna
+        const csvContent = "\uFEFF" + [
+          headers.map(csvEscape).join(","),
+          ...rows.map((r) => r.map(csvEscape).join(","))
+        ].join("\r\n");
+
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `Rekap_CBT_AkidahAkhlak_XI_BanuHasyim_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }
+
+      // Hapus seluruh data rekap dengan konfirmasi berlapis
+      function handleDeleteAllData() {
+        const data = getTeacherData();
+        if (data.length === 0) {
+          alert("Data rekap sudah kosong.");
+          return;
+        }
+
+        const konfirmasi1 = confirm(`Apakah Anda yakin ingin menghapus SELURUH (${data.length}) data hasil ujian siswa? Tindakan ini tidak dapat dibatalkan.`);
+        if (!konfirmasi1) return;
+
+        const konfirmasi2 = prompt('Ketik kata "HAPUS" untuk mengonfirmasi penghapusan permanen seluruh data:');
+        if (konfirmasi2 !== "HAPUS") {
+          alert("Penghapusan dibatalkan karena kata konfirmasi tidak sesuai.");
+          return;
+        }
+
+        if (storageAvailable) {
+          localStorage.removeItem(KONFIGURASI_UJIAN.STORAGE_KEY_REKAP);
+        }
+        renderTeacherDashboard();
+        alert("Seluruh data rekap berhasil dihapus.");
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      // Bind semua event listener
+      let eventsBound = false;
+      function bindEvents() {
+        if (eventsBound) return;
+        eventsBound = true;
+
+        $("form-login").addEventListener("submit", handleLoginSubmit);
+
+        $("btn-kunci-jawaban").addEventListener("click", handleLockAnswer);
+
+        $("btn-prev").addEventListener("click", () => {
+          if (state.currentIndex > 0) {
+            state.currentIndex -= 1;
+            saveProgress();
+            renderNavGrid();
+            renderQuestion(state.currentIndex);
+          }
+        });
+
+        $("btn-next").addEventListener("click", () => {
+          if (state.currentIndex < BANK_SOAL.length - 1) {
+            state.currentIndex += 1;
+            saveProgress();
+            renderNavGrid();
+            renderQuestion(state.currentIndex);
+          }
+        });
+
+        $("btn-selesai-refleksi").addEventListener("click", () => {
+          const lockedCount = Object.keys(state.locked).filter((k) => state.locked[k]).length;
+          if (lockedCount < BANK_SOAL.length) return;
+          $("btn-batal-refleksi").classList.remove("hidden");
+          $("modal-refleksi").classList.remove("hidden");
+        });
+
+        $("btn-batal-refleksi").addEventListener("click", () => {
+          $("modal-refleksi").classList.add("hidden");
+        });
+
+        $("form-refleksi").addEventListener("submit", handleRefleksiSubmit);
+
+        $("btn-kembali-awal").addEventListener("click", () => {
+          $("form-login").reset();
+          $("form-refleksi").reset();
+          switchView("login");
+        });
+
+        // Event Dasbor Guru
+        $("btn-buka-guru").addEventListener("click", () => {
+          $("input-pin-guru").value = "";
+          $("err-pin-guru").classList.add("hidden");
+          $("modal-pin-guru").classList.remove("hidden");
+          setTimeout(() => $("input-pin-guru").focus(), 100);
+        });
+
+        $("btn-tutup-pin").addEventListener("click", () => {
+          $("modal-pin-guru").classList.add("hidden");
+        });
+
+        $("form-pin-guru").addEventListener("submit", (e) => {
+          e.preventDefault();
+          const pinInput = $("input-pin-guru").value.trim();
+          if (pinInput === KONFIGURASI_UJIAN.PIN_GURU) {
+            $("modal-pin-guru").classList.add("hidden");
+            renderTeacherDashboard();
+            switchView("teacher");
+          } else {
+            $("err-pin-guru").textContent = "PIN Guru tidak sesuai. Silakan coba lagi.";
+            $("err-pin-guru").classList.remove("hidden");
+          }
+        });
+
+        $("btn-keluar-guru").addEventListener("click", () => {
+          if (state.student.nama && !state.submitted && state.timeLeft > 0) {
+            switchView("exam");
+          } else {
+            switchView("login");
+          }
+        });
+
+        $("filter-search").addEventListener("input", renderTeacherDashboard);
+        $("filter-kelas").addEventListener("change", renderTeacherDashboard);
+        $("btn-export-csv").addEventListener("click", exportToCSV);
+        $("btn-print-rekap").addEventListener("click", () => window.print());
+        $("btn-hapus-semua").addEventListener("click", handleDeleteAllData);
+      }
+
+      document.addEventListener("DOMContentLoaded", init);
+    })();
+  </script>
+</body>
+</html>
