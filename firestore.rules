@@ -1,0 +1,97 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(ownerId) {
+      return isVerifiedUser() && request.auth.uid == ownerId;
+    }
+
+    function isValidCbtQuiz(data, quizId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'judulTopik', 'mapel', 'elemen', 'tingkatLabel', 'faseLabel',
+        'alokasiJp', 'tujuanPembelajaran', 'kelasId', 'daftarKelas',
+        'durasiMenit', 'pinGuru', 'bankSoal', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ownerId', 'judulTopik', 'mapel', 'elemen', 'tingkatLabel', 'faseLabel',
+        'alokasiJp', 'tujuanPembelajaran', 'kelasId', 'daftarKelas', 'unitId', 'tpKey',
+        'durasiMenit', 'pinGuru', 'bankSoal', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == quizId &&
+      isValidId(data.ownerId) &&
+      data.ownerId == request.auth.uid &&
+      data.judulTopik is string && data.judulTopik.size() >= 1 && data.judulTopik.size() <= 300 &&
+      data.mapel is string && data.mapel.size() >= 1 && data.mapel.size() <= 160 &&
+      data.elemen is string && data.elemen.size() <= 200 &&
+      data.tingkatLabel is string && data.tingkatLabel.size() <= 40 &&
+      data.faseLabel is string && data.faseLabel.size() <= 40 &&
+      data.alokasiJp is string && data.alokasiJp.size() <= 120 &&
+      data.tujuanPembelajaran is string && data.tujuanPembelajaran.size() <= 2000 &&
+      data.kelasId is string && data.kelasId.size() <= 128 &&
+      data.daftarKelas is list && data.daftarKelas.size() <= 30 &&
+      (data.daftarKelas.size() == 0 || data.daftarKelas[0] is string) &&
+      (!('unitId' in data) || (data.unitId is string && data.unitId.size() <= 128)) &&
+      (!('tpKey' in data) || (data.tpKey is string && data.tpKey.size() <= 64)) &&
+      data.durasiMenit is number && data.durasiMenit >= 5 && data.durasiMenit <= 300 &&
+      data.pinGuru is string && data.pinGuru.size() >= 1 && data.pinGuru.size() <= 40 &&
+      data.bankSoal is list && data.bankSoal.size() >= 1 && data.bankSoal.size() <= 60 &&
+      data.bankSoal[0] is map &&
+      data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /cbtQuizzes/{quizId} {
+      allow get: if isVerifiedUser() && isValidId(quizId) && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(quizId) &&
+        isValidCbtQuiz(incoming(), quizId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(quizId) &&
+        isOwner(existing().ownerId) &&
+        isValidCbtQuiz(incoming(), quizId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'judulTopik', 'mapel', 'elemen', 'tingkatLabel', 'faseLabel',
+          'alokasiJp', 'tujuanPembelajaran', 'kelasId', 'daftarKelas', 'unitId', 'tpKey',
+          'durasiMenit', 'pinGuru', 'bankSoal', 'clientUpdatedAt', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(quizId) && isOwner(existing().ownerId);
+    }
+  }
+}

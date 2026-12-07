@@ -24,6 +24,16 @@ import type {
   TingkatKelas,
 } from '../types/adminGuru';
 import { repairAndParseAiJson } from './cbtHtmlTemplate';
+import {
+  auth,
+  deleteCbtQuizFromCloud,
+  fetchCbtQuizzesFromCloud,
+  readCbtFromIndexedDb,
+  readTrackedCloudCbtIds,
+  saveCbtQuizToCloud,
+  writeCbtToIndexedDb,
+  writeTrackedCloudCbtIds,
+} from './cbtCloudStore';
 
 export const DEFAULT_CLASSES: KelasItem[] = [
   { id: 'kls_10_a', tingkat: '10', nama: 'X-A', jurusan: 'Umum' },
@@ -58,7 +68,6 @@ export function sanitizeCbtQuizzesList(raw: unknown): CbtQuizRecord[] {
   return raw
     .filter((c): c is CbtQuizRecord => Boolean(c && typeof c === 'object' && Array.isArray(c.bankSoal)))
     .map((c, idx) => ({
-      ...c,
       id: String(c.id || `cbt_${idx}_${Date.now()}`),
       judulTopik: String(c.judulTopik || 'Kuis CBT').trim(),
       mapel: String(c.mapel || 'Mata Pelajaran').trim(),
@@ -69,6 +78,8 @@ export function sanitizeCbtQuizzesList(raw: unknown): CbtQuizRecord[] {
       tujuanPembelajaran: String(c.tujuanPembelajaran || '-').trim(),
       kelasId: String(c.kelasId || ''),
       daftarKelas: Array.isArray(c.daftarKelas) ? c.daftarKelas.map(String) : [],
+      ...(c.unitId ? { unitId: String(c.unitId) } : {}),
+      ...(c.tpKey ? { tpKey: String(c.tpKey) } : {}),
       durasiMenit: Math.max(5, Number(c.durasiMenit) || 45),
       pinGuru: String(c.pinGuru || '2026').trim() || '2026',
       bankSoal: c.bankSoal.map((b, bi) => ({
@@ -582,22 +593,95 @@ export interface CbtQuizzesBackupPayload {
   updatedAt: string | null;
 }
 
-export function readCbtQuizzesBackup(): CbtQuizzesBackupPayload {
-  const empty: CbtQuizzesBackupPayload = { items: [], deletedIds: [], updatedAt: null };
-  if (typeof window === 'undefined' || !window.localStorage) return empty;
-  try {
-    const raw = window.localStorage.getItem(CBT_QUIZZES_STORAGE_KEY);
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return empty;
-    return {
-      items: sanitizeCbtQuizzesList(parsed.items),
-      deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.map(String) : [],
-      updatedAt: parsed.updatedAt ? String(parsed.updatedAt) : null,
-    };
-  } catch {
-    return empty;
+declare global {
+  interface Window {
+    __MA_CBT_QUIZZES_MEM?: CbtQuizzesBackupPayload;
   }
+}
+
+let cloudSaveTimer: number | null = null;
+const pendingCloudUpserts = new Map<string, CbtQuizRecord>();
+const pendingCloudDeletes = new Set<string>();
+
+function readMemCbtBackup(): CbtQuizzesBackupPayload | null {
+  if (typeof window === 'undefined') return null;
+  const mem = window.__MA_CBT_QUIZZES_MEM;
+  if (!mem || typeof mem !== 'object') return null;
+  return {
+    items: sanitizeCbtQuizzesList(mem.items),
+    deletedIds: Array.isArray(mem.deletedIds) ? mem.deletedIds.map(String) : [],
+    updatedAt: mem.updatedAt ? String(mem.updatedAt) : null,
+  };
+}
+
+function writeMemCbtBackup(payload: CbtQuizzesBackupPayload): void {
+  if (typeof window === 'undefined') return;
+  window.__MA_CBT_QUIZZES_MEM = {
+    items: payload.items,
+    deletedIds: payload.deletedIds,
+    updatedAt: payload.updatedAt,
+  };
+}
+
+export function subscribeCbtQuizzes(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => listener();
+  window.addEventListener('ma:cbt-quizzes-updated', handler);
+  return () => window.removeEventListener('ma:cbt-quizzes-updated', handler);
+}
+
+function emitCbtQuizzesUpdated(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('ma:cbt-quizzes-updated'));
+}
+
+export function readCbtQuizzesBackup(): CbtQuizzesBackupPayload {
+  const mem = readMemCbtBackup();
+  const empty: CbtQuizzesBackupPayload = { items: [], deletedIds: [], updatedAt: null };
+  let lsPayload = empty;
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const raw = window.localStorage.getItem(CBT_QUIZZES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          lsPayload = {
+            items: sanitizeCbtQuizzesList(parsed.items),
+            deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.map(String) : [],
+            updatedAt: parsed.updatedAt ? String(parsed.updatedAt) : null,
+          };
+        }
+      }
+    } catch {
+      lsPayload = empty;
+    }
+  }
+  if (!mem) return lsPayload;
+  const delUnion = Array.from(new Set([...lsPayload.deletedIds, ...mem.deletedIds]));
+  const memIds = new Set(mem.items.map((i) => i.id));
+  const lsIds = new Set(lsPayload.items.map((i) => i.id));
+  const memTs = mem.updatedAt ? Date.parse(mem.updatedAt) || 0 : 0;
+  const lsTs = lsPayload.updatedAt ? Date.parse(lsPayload.updatedAt) || 0 : 0;
+  const effectiveDel = new Set(
+    memTs >= lsTs
+      ? [
+          ...mem.deletedIds.filter((id) => !memIds.has(id)),
+          ...lsPayload.deletedIds.filter((id) => !memIds.has(id) && !lsIds.has(id)),
+        ]
+      : [
+          ...lsPayload.deletedIds.filter((id) => !lsIds.has(id)),
+          ...mem.deletedIds.filter((id) => !lsIds.has(id) && !memIds.has(id)),
+        ]
+  );
+  const mergedItems =
+    memTs >= lsTs
+      ? mergeCbtQuizzesLists(mem.items, lsPayload.items, effectiveDel)
+      : mergeCbtQuizzesLists(lsPayload.items, mem.items, effectiveDel);
+  return {
+    items: mergedItems,
+    deletedIds: delUnion,
+    updatedAt: (memTs >= lsTs ? mem.updatedAt : lsPayload.updatedAt) || mem.updatedAt || lsPayload.updatedAt,
+  };
 }
 
 function mergeCbtQuizzesLists(
@@ -628,6 +712,62 @@ function mergeCbtQuizzesLists(
   });
 }
 
+function flushPendingCloudMutations(): void {
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    pendingCloudUpserts.clear();
+    pendingCloudDeletes.clear();
+    return;
+  }
+  const tracked = readTrackedCloudCbtIds();
+  const upserts = Array.from(pendingCloudUpserts.values());
+  const deletes = Array.from(pendingCloudDeletes.values());
+  pendingCloudUpserts.clear();
+  pendingCloudDeletes.clear();
+
+  upserts.forEach((rec) => {
+    tracked.add(rec.id);
+    saveCbtQuizToCloud(uid, rec).catch((err) => {
+      console.warn('Cloud CBT save error:', err);
+    });
+  });
+  deletes.forEach((id) => {
+    tracked.delete(id);
+    deleteCbtQuizFromCloud(uid, id).catch((err) => {
+      console.warn('Cloud CBT delete error:', err);
+    });
+  });
+  writeTrackedCloudCbtIds(tracked);
+}
+
+function scheduleCloudSyncForChanges(
+  changedItems: CbtQuizRecord[],
+  deletedIds: string[],
+  immediate = false
+): void {
+  if (!auth.currentUser?.uid) return;
+  changedItems.forEach((rec) => {
+    pendingCloudDeletes.delete(rec.id);
+    pendingCloudUpserts.set(rec.id, rec);
+  });
+  deletedIds.forEach((id) => {
+    pendingCloudUpserts.delete(id);
+    pendingCloudDeletes.add(id);
+  });
+  if (cloudSaveTimer !== null) {
+    window.clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+  }
+  if (immediate) {
+    flushPendingCloudMutations();
+  } else {
+    cloudSaveTimer = window.setTimeout(() => {
+      cloudSaveTimer = null;
+      flushPendingCloudMutations();
+    }, 1100);
+  }
+}
+
 export function writeCbtQuizzesBackup(
   items: CbtQuizRecord[],
   deletedIds: string[],
@@ -640,12 +780,28 @@ export function writeCbtQuizzesBackup(
     deletedIds: cleanDeleted,
     updatedAt: new Date().toISOString(),
   };
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.setItem(CBT_QUIZZES_STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // ignore quota error
+
+  writeMemCbtBackup(payload);
+
+  if (typeof window !== 'undefined') {
+    if (window.localStorage) {
+      try {
+        window.localStorage.setItem(CBT_QUIZZES_STORAGE_KEY, JSON.stringify(payload));
+      } catch {
+        // Fallback: keep most recent records in localStorage if storage quota is tight; IndexedDB holds full set
+        try {
+          window.localStorage.setItem(
+            CBT_QUIZZES_STORAGE_KEY,
+            JSON.stringify({ ...payload, items: cleanItems.slice(0, 10) })
+          );
+        } catch {
+          // IndexedDB & Cloud still persist everything
+        }
+      }
     }
+
+    void writeCbtToIndexedDb(payload);
+
     if (syncToServer) {
       fetch('/api/cbt-quizzes', {
         method: 'POST',
@@ -657,15 +813,51 @@ export function writeCbtQuizzesBackup(
       }).catch(() => {});
     }
   }
+
   return payload;
+}
+
+function applyMergedCbtToAppState(
+  merged: CbtQuizRecord[],
+  deletedIds: string[],
+  syncServer = false
+): void {
+  writeCbtQuizzesBackup(merged, deletedIds, syncServer);
+  const api = getAppApi();
+  const curState = api?.getState();
+  if (curState) {
+    curState.adminGuru = normalizeAdminGuruState({
+      ...(curState.adminGuru || {}),
+      cbtQuizzes: merged,
+    });
+    if (api?.saveNow) api.saveNow();
+    else api?.save();
+  }
+  emitCbtQuizzesUpdated();
 }
 
 export async function syncCbtQuizzesWithServer(): Promise<CbtQuizRecord[]> {
   const localBackup = readCbtQuizzesBackup();
+  const idbBackup = await readCbtFromIndexedDb();
+  const idbItems = sanitizeCbtQuizzesList(idbBackup.items);
   const s = getLegacyState();
   const stateList = sanitizeCbtQuizzesList(s?.adminGuru?.cbtQuizzes);
-  const localDeleted = new Set(localBackup.deletedIds);
-  const localMerged = mergeCbtQuizzesLists(stateList, localBackup.items, localDeleted);
+
+  const localDeleted = new Set([...localBackup.deletedIds, ...idbBackup.deletedIds]);
+  const stateAndLs = mergeCbtQuizzesLists(stateList, localBackup.items, localDeleted);
+  const localIdsPre = new Set(stateAndLs.map((i) => i.id));
+  const preDeleted = new Set(
+    [...localDeleted].filter((id) => !localIdsPre.has(id))
+  );
+  const localMerged = mergeCbtQuizzesLists(stateAndLs, idbItems, preDeleted);
+
+  if (
+    localMerged.length !== stateList.length ||
+    JSON.stringify(localMerged.map((m) => `${m.id}:${m.updatedAt}`)) !==
+      JSON.stringify(stateList.map((m) => `${m.id}:${m.updatedAt}`))
+  ) {
+    applyMergedCbtToAppState(localMerged, Array.from(preDeleted), false);
+  }
 
   try {
     const res = await fetch('/api/cbt-quizzes');
@@ -677,7 +869,7 @@ export async function syncCbtQuizzesWithServer(): Promise<CbtQuizRecord[]> {
     // Re-added items in local state override remote deletion; otherwise respect union of deletions
     const localIds = new Set(localMerged.map((i) => i.id));
     const combinedDeleted = new Set(
-      [...localDeleted, ...remoteDeleted].filter((id) => !localIds.has(id))
+      [...preDeleted, ...remoteDeleted].filter((id) => !localIds.has(id))
     );
     const merged = mergeCbtQuizzesLists(localMerged, remoteItems, combinedDeleted);
 
@@ -686,17 +878,7 @@ export async function syncCbtQuizzesWithServer(): Promise<CbtQuizRecord[]> {
       JSON.stringify(merged.map((m) => `${m.id}:${m.updatedAt}`)) !==
         JSON.stringify(localMerged.map((m) => `${m.id}:${m.updatedAt}`))
     ) {
-      writeCbtQuizzesBackup(merged, Array.from(combinedDeleted), false);
-      const api = getAppApi();
-      const curState = api?.getState();
-      if (curState) {
-        curState.adminGuru = normalizeAdminGuruState({
-          ...(curState.adminGuru || {}),
-          cbtQuizzes: merged,
-        });
-        if (api?.saveNow) api.saveNow();
-        else api?.save();
-      }
+      applyMergedCbtToAppState(merged, Array.from(combinedDeleted), false);
     } else if (
       localMerged.length > 0 &&
       localMerged.some((it) => !remoteItems.some((r) => r.id === it.id))
@@ -715,6 +897,90 @@ export async function syncCbtQuizzesWithServer(): Promise<CbtQuizRecord[]> {
   } catch {
     return localMerged;
   }
+}
+
+export async function syncCbtQuizzesWithCloud(uid: string): Promise<CbtQuizRecord[]> {
+  if (!uid) return readCbtQuizzesBackup().items;
+
+  // Pasti tarik IDB & lokal terbaru dulu sebelum merge dengan Firestore
+  const idbBackup = await readCbtFromIndexedDb();
+  const localBackup = readCbtQuizzesBackup();
+  const s = getLegacyState();
+  const stateList = sanitizeCbtQuizzesList(s?.adminGuru?.cbtQuizzes);
+  const localDeleted = new Set([...localBackup.deletedIds, ...idbBackup.deletedIds]);
+  const statePlusLs = mergeCbtQuizzesLists(stateList, localBackup.items, localDeleted);
+  const localAll = mergeCbtQuizzesLists(statePlusLs, sanitizeCbtQuizzesList(idbBackup.items), localDeleted);
+
+  const cloudItems = sanitizeCbtQuizzesList(await fetchCbtQuizzesFromCloud(uid));
+  const cloudMap = new Map(cloudItems.map((c) => [c.id, c]));
+  const trackedPreviously = readTrackedCloudCbtIds();
+
+  const nextDeleted = new Set(localDeleted);
+  const finalMap = new Map<string, CbtQuizRecord>();
+  const toUpload: CbtQuizRecord[] = [];
+  const toDeleteCloud: string[] = [];
+
+  // 1. Proses item lokal
+  for (const loc of localAll) {
+    const cloudRec = cloudMap.get(loc.id);
+    if (cloudRec) {
+      const locTs = Date.parse(loc.updatedAt || loc.createdAt || '') || 0;
+      const cldTs = Date.parse(cloudRec.updatedAt || cloudRec.createdAt || '') || 0;
+      if (locTs > cldTs) {
+        finalMap.set(loc.id, loc);
+        toUpload.push(loc);
+      } else {
+        finalMap.set(loc.id, cloudRec);
+      }
+    } else if (trackedPreviously.has(loc.id)) {
+      // Pernah ada di cloud, kini hilang dari cloud -> ikut terhapus
+      nextDeleted.add(loc.id);
+    } else {
+      // Dibuat lokal sebelum tersinkron ke cloud -> unggah otomatis ke cloud
+      finalMap.set(loc.id, loc);
+      toUpload.push(loc);
+    }
+  }
+
+  // 2. Proses item baru dari cloud (dibuat di komputer/browser lain)
+  for (const cld of cloudItems) {
+    if (nextDeleted.has(cld.id)) {
+      toDeleteCloud.push(cld.id);
+      continue;
+    }
+    if (!finalMap.has(cld.id)) {
+      finalMap.set(cld.id, cld);
+    }
+  }
+
+  for (const delId of nextDeleted) {
+    if (cloudMap.has(delId) && !toDeleteCloud.includes(delId)) {
+      toDeleteCloud.push(delId);
+    }
+  }
+
+  const merged = Array.from(finalMap.values()).sort((a, b) => {
+    const ta = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+    const tb = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+    return tb - ta;
+  });
+
+  // Eksekusi mutasi cloud yang tertunda
+  for (const rec of toUpload) {
+    await saveCbtQuizToCloud(uid, rec, cloudMap.has(rec.id));
+  }
+  for (const delId of toDeleteCloud) {
+    await deleteCbtQuizFromCloud(uid, delId);
+  }
+
+  const nextTracked = new Set<string>([
+    ...cloudItems.filter((c) => !nextDeleted.has(c.id)).map((c) => c.id),
+    ...toUpload.map((u) => u.id),
+  ]);
+  writeTrackedCloudCbtIds(nextTracked);
+
+  applyMergedCbtToAppState(merged, Array.from(nextDeleted), true);
+  return merged;
 }
 
 export function getAppApi(): AppApiBridge | null {
@@ -778,8 +1044,7 @@ export function getAdminGuruState(): AdminGuruState {
   }
 
   const stateCbt = normalized.cbtQuizzes || [];
-  const stateCbtIds = new Set(stateCbt.map((c) => c.id));
-  const cbtDeletedSet = new Set(cbtBackup.deletedIds.filter((id) => !stateCbtIds.has(id)));
+  const cbtDeletedSet = new Set(cbtBackup.deletedIds);
   const mergedCbt = mergeCbtQuizzesLists(stateCbt, cbtBackup.items, cbtDeletedSet);
 
   const combined: AdminGuruState = {
@@ -832,7 +1097,8 @@ export function updateAdminGuruState(
   }
 
   const prevCbt = prev.cbtQuizzes || [];
-  const nextCbt = next.cbtQuizzes || [];
+  const nextCbt = sanitizeCbtQuizzesList(next.cbtQuizzes || []);
+  next.cbtQuizzes = nextCbt;
   const cbtChanged = JSON.stringify(prevCbt) !== JSON.stringify(nextCbt);
   if (cbtChanged) {
     const prevCbtIds = new Set(prevCbt.map((c) => c.id));
@@ -844,6 +1110,14 @@ export function updateAdminGuruState(
       .filter((id) => !reAddedCbt.includes(id) && !nextCbtIds.has(id))
       .concat(deletedCbt);
     writeCbtQuizzesBackup(nextCbt, updatedCbtDeleted, true);
+
+    const prevMap = new Map(prevCbt.map((c) => [c.id, c]));
+    const modifiedOrAdded = nextCbt.filter((c) => {
+      const old = prevMap.get(c.id);
+      return !old || JSON.stringify(old) !== JSON.stringify(c);
+    });
+    const isStructuralChange = deletedCbt.length > 0 || reAddedCbt.length > 0;
+    scheduleCloudSyncForChanges(modifiedOrAdded, deletedCbt, isStructuralChange);
   }
 
   s.adminGuru = next;

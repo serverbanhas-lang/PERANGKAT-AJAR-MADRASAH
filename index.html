@@ -641,27 +641,63 @@ function __writeGlobalMasterStore(patch) {
 
 const GLOBAL_CBT_QUIZZES_KEY = 'ma-banu-hasyim-cbt-quizzes-v1';
 
+function __sanitizeCbtRec(c) {
+  if (!c || typeof c !== 'object' || !Array.isArray(c.bankSoal)) return null;
+  const copy = Object.assign({}, c);
+  delete copy.materiText;
+  return copy;
+}
+
 function __readGlobalCbtBackup() {
   const empty = { items: [], deletedIds: [], updatedAt: null };
+  let lsPayload = empty;
   try {
     const raw = localStorage.getItem(GLOBAL_CBT_QUIZZES_KEY);
-    if (!raw) return empty;
-    const p = JSON.parse(raw);
-    if (!p || typeof p !== 'object') return empty;
-    return {
-      items: Array.isArray(p.items) ? p.items.filter(c => c && typeof c === 'object' && Array.isArray(c.bankSoal)) : [],
-      deletedIds: Array.isArray(p.deletedIds) ? p.deletedIds.map(String) : [],
-      updatedAt: p.updatedAt ? String(p.updatedAt) : null
-    };
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === 'object') {
+        lsPayload = {
+          items: Array.isArray(p.items) ? p.items.map(__sanitizeCbtRec).filter(Boolean) : [],
+          deletedIds: Array.isArray(p.deletedIds) ? p.deletedIds.map(String) : [],
+          updatedAt: p.updatedAt ? String(p.updatedAt) : null
+        };
+      }
+    }
   } catch (_) {
-    return empty;
+    lsPayload = empty;
   }
+  const mem = window.__MA_CBT_QUIZZES_MEM;
+  if (!mem || typeof mem !== 'object') return lsPayload;
+  const memItems = Array.isArray(mem.items) ? mem.items.map(__sanitizeCbtRec).filter(Boolean) : [];
+  const memDeleted = Array.isArray(mem.deletedIds) ? mem.deletedIds.map(String) : [];
+  const memIds = new Set(memItems.map(i => i.id));
+  const lsIds = new Set(lsPayload.items.map(i => i.id));
+  const memTs = mem.updatedAt ? (Date.parse(mem.updatedAt) || 0) : 0;
+  const lsTs = lsPayload.updatedAt ? (Date.parse(lsPayload.updatedAt) || 0) : 0;
+  const effectiveDel = new Set(
+    memTs >= lsTs
+      ? [
+          ...memDeleted.filter(id => !memIds.has(id)),
+          ...lsPayload.deletedIds.filter(id => !memIds.has(id) && !lsIds.has(id))
+        ]
+      : [
+          ...lsPayload.deletedIds.filter(id => !lsIds.has(id)),
+          ...memDeleted.filter(id => !lsIds.has(id) && !memIds.has(id))
+        ]
+  );
+  const delUnion = Array.from(new Set([...lsPayload.deletedIds, ...memDeleted]));
+  return {
+    items: memTs >= lsTs ? __mergeCbtArrays(memItems, lsPayload.items, effectiveDel) : __mergeCbtArrays(lsPayload.items, memItems, effectiveDel),
+    deletedIds: delUnion,
+    updatedAt: (memTs >= lsTs ? mem.updatedAt : lsPayload.updatedAt) || mem.updatedAt || lsPayload.updatedAt
+  };
 }
 
 function __mergeCbtArrays(primary, secondary, deletedSet) {
   const map = new Map();
-  const push = (rec) => {
-    if (!rec || typeof rec !== 'object' || !rec.id || !Array.isArray(rec.bankSoal) || deletedSet.has(rec.id)) return;
+  const push = (rawRec) => {
+    const rec = __sanitizeCbtRec(rawRec);
+    if (!rec || !rec.id || deletedSet.has(rec.id)) return;
     const prev = map.get(rec.id);
     if (!prev) { map.set(rec.id, rec); return; }
     const pt = Date.parse(prev.updatedAt || prev.createdAt || '') || 0;
@@ -688,10 +724,16 @@ function __hydrateRootAdminGuru(st, mergeIncoming) {
     }
   }
   const cbtBackup = __readGlobalCbtBackup();
-  const inCbt = Array.isArray(ag.cbtQuizzes) ? ag.cbtQuizzes.filter(c => c && typeof c === 'object' && Array.isArray(c.bankSoal)) : [];
-  const inCbtIds = new Set(inCbt.map(c => c.id));
-  const cbtDelSet = new Set((cbtBackup.deletedIds || []).filter(id => !inCbtIds.has(id)));
+  const inCbt = Array.isArray(ag.cbtQuizzes) ? ag.cbtQuizzes.map(__sanitizeCbtRec).filter(Boolean) : [];
+  const cbtDelSet = new Set(cbtBackup.deletedIds || []);
   const mergedCbt = __mergeCbtArrays(inCbt, cbtBackup.items, cbtDelSet);
+  if (mergedCbt.length > 0 || (cbtBackup.deletedIds && cbtBackup.deletedIds.length > 0)) {
+    window.__MA_CBT_QUIZZES_MEM = {
+      items: mergedCbt,
+      deletedIds: Array.from(cbtDelSet).slice(-500),
+      updatedAt: cbtBackup.updatedAt || new Date().toISOString()
+    };
+  }
   st.adminGuru = Object.assign(
     { attendance: {}, journals: [], grades: {}, quizzes: [], cbtQuizzes: [], mediaPembelajaran: [] },
     ag,
@@ -825,7 +867,8 @@ function __restoreMasterFromPackage(pkg) {
   const collectCbt = (st) => {
     const list = st && st.adminGuru && Array.isArray(st.adminGuru.cbtQuizzes) ? st.adminGuru.cbtQuizzes : [];
     list.forEach(c => {
-      if (c && typeof c === 'object' && c.id && Array.isArray(c.bankSoal)) restoredCbt.push(c);
+      const clean = __sanitizeCbtRec(c);
+      if (clean && clean.id) restoredCbt.push(clean);
     });
   };
   collectCbt(pkg.aktif);
@@ -842,6 +885,7 @@ function __restoreMasterFromPackage(pkg) {
       deletedIds: Array.from(delSet).slice(-500),
       updatedAt: new Date().toISOString()
     };
+    window.__MA_CBT_QUIZZES_MEM = cbtFull;
     try { localStorage.setItem(GLOBAL_CBT_QUIZZES_KEY, JSON.stringify(cbtFull)); } catch (_) {}
     fetch('/api/cbt-quizzes', {
       method: 'POST',

@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "CbtQuiz": {
+      "title": "CbtQuiz",
+      "description": "Standalone CBT HTML quiz bank owned by a verified teacher for cross-browser and cross-computer persistence.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique CBT quiz identifier matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the teacher who created the CBT quiz.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "judulTopik": {
+          "type": "string",
+          "description": "Topic or quiz title.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "mapel": {
+          "type": "string",
+          "description": "Subject name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "elemen": {
+          "type": "string",
+          "description": "Curriculum element.",
+          "maxLength": 200
+        },
+        "tingkatLabel": {
+          "type": "string",
+          "description": "Grade level label (e.g. X, XI, XII).",
+          "maxLength": 40
+        },
+        "faseLabel": {
+          "type": "string",
+          "description": "Curriculum phase label.",
+          "maxLength": 40
+        },
+        "alokasiJp": {
+          "type": "string",
+          "description": "Lesson hours allocation label.",
+          "maxLength": 120
+        },
+        "tujuanPembelajaran": {
+          "type": "string",
+          "description": "Learning objective text.",
+          "maxLength": 2000
+        },
+        "kelasId": {
+          "type": "string",
+          "description": "Target class identifier.",
+          "maxLength": 128
+        },
+        "daftarKelas": {
+          "type": "array",
+          "description": "List of target class names."
+        },
+        "unitId": {
+          "type": "string",
+          "description": "Optional source unit identifier.",
+          "maxLength": 128
+        },
+        "tpKey": {
+          "type": "string",
+          "description": "Optional TP key.",
+          "maxLength": 64
+        },
+        "durasiMenit": {
+          "type": "number",
+          "description": "Exam duration in minutes (5-300)."
+        },
+        "pinGuru": {
+          "type": "string",
+          "description": "Teacher dashboard PIN inside the CBT HTML.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "bankSoal": {
+          "type": "array",
+          "description": "Array of CBT question items (1-60)."
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "description": "ISO timestamp string for cross-store merge ordering.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "judulTopik",
+        "mapel",
+        "elemen",
+        "tingkatLabel",
+        "faseLabel",
+        "alokasiJp",
+        "tujuanPembelajaran",
+        "kelasId",
+        "daftarKelas",
+        "durasiMenit",
+        "pinGuru",
+        "bankSoal",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/cbtQuizzes/{quizId}": {
+      "schema": {
+        "$ref": "#/entities/CbtQuiz"
+      },
+      "description": "Saved CBT HTML quiz banks owned by authenticated, email-verified teachers."
+    }
+  }
+}

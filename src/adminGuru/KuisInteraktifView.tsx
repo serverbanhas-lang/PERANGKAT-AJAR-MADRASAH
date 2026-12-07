@@ -4,6 +4,7 @@ import {
   BookOpenCheck,
   Check,
   ClipboardPaste,
+  Cloud,
   Code2,
   Copy,
   Download,
@@ -13,6 +14,8 @@ import {
   FileText,
   Globe,
   Lock,
+  LogIn,
+  LogOut,
   Maximize2,
   MonitorCheck,
   Plus,
@@ -24,6 +27,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import {
   buildQuizExternalPrompt,
   buildQuizGeminiCanvasPrompt,
@@ -40,11 +44,19 @@ import {
   getPreferredKelasId,
   getStudentsByKelas,
   parseImportedQuizJson,
+  subscribeCbtQuizzes,
   subscribeMasterStudents,
+  syncCbtQuizzesWithCloud,
   syncCbtQuizzesWithServer,
   updateAdminGuruState,
 } from './bridge';
 import type { BahanAjarSource } from './bridge';
+import {
+  auth,
+  signInCbtCloudWithGoogle,
+  signOutCbtCloud,
+  subscribeCbtCloudAuth,
+} from './cbtCloudStore';
 import {
   buildCbtBankSoalJsonPrompt,
   buildCbtStandaloneHtml,
@@ -163,6 +175,17 @@ export const KuisInteraktifView: React.FC = () => {
     }
   }, [showCbtGenerator]);
 
+  const [cloudUser, setCloudUser] = useState<User | null>(() => auth.currentUser);
+  const [cloudSyncing, setCloudSyncing] = useState<boolean>(false);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [cloudLastSyncAt, setCloudLastSyncAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeCbtQuizzes(() => {
+      setAdminState(getAdminGuruState());
+    });
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     syncCbtQuizzesWithServer().then(() => {
@@ -170,10 +193,93 @@ export const KuisInteraktifView: React.FC = () => {
         setAdminState(getAdminGuruState());
       }
     });
+    const unsubAuth = subscribeCbtCloudAuth((user) => {
+      if (cancelled) return;
+      setCloudUser(user);
+      if (user) {
+        setCloudSyncing(true);
+        setCloudSyncError(null);
+        syncCbtQuizzesWithCloud(user.uid)
+          .then(() => {
+            if (cancelled) return;
+            setAdminState(getAdminGuruState());
+            setCloudLastSyncAt(
+              new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+            );
+          })
+          .catch((err) => {
+            if (cancelled) return;
+            setCloudSyncError(
+              err instanceof Error ? err.message : 'Gagal menyinkronkan Kuis CBT ke Cloud.'
+            );
+          })
+          .finally(() => {
+            if (!cancelled) setCloudSyncing(false);
+          });
+      }
+    });
     return () => {
       cancelled = true;
+      unsubAuth();
     };
   }, []);
+
+  const handleCbtCloudSignIn = async () => {
+    setCloudSyncError(null);
+    setCloudSyncing(true);
+    try {
+      const user = await signInCbtCloudWithGoogle();
+      setCloudUser(user);
+      await syncCbtQuizzesWithCloud(user.uid);
+      setAdminState(getAdminGuruState());
+      setCloudLastSyncAt(
+        new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+      );
+      api?.toast(`Cloud CBT terhubung (${user.email || user.displayName || 'Google'}). Data tersinkron!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal masuk ke akun Google Cloud CBT.';
+      setCloudSyncError(msg);
+      api?.toast(msg);
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleCbtCloudSyncNow = async () => {
+    if (!cloudUser) {
+      await handleCbtCloudSignIn();
+      return;
+    }
+    setCloudSyncError(null);
+    setCloudSyncing(true);
+    try {
+      const synced = await syncCbtQuizzesWithCloud(cloudUser.uid);
+      setAdminState(getAdminGuruState());
+      setCloudLastSyncAt(
+        new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+      );
+      api?.toast(`Sinkronisasi Cloud selesai (${synced.length} Kuis CBT tersimpan).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyinkronkan Kuis CBT ke Cloud.';
+      setCloudSyncError(msg);
+      api?.toast(msg);
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleCbtCloudSignOut = async () => {
+    setCloudSyncError(null);
+    try {
+      await signOutCbtCloud();
+      setCloudUser(null);
+      setCloudLastSyncAt(null);
+      api?.toast('Akun Cloud CBT dikeluarkan. Data lokal di peramban tetap tersimpan.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal keluar dari Cloud CBT.';
+      setCloudSyncError(msg);
+    }
+  };
 
   const savedCbtQuizzes: CbtQuizRecord[] = useMemo(
     () => (Array.isArray(adminState.cbtQuizzes) ? adminState.cbtQuizzes : []),
@@ -743,7 +849,6 @@ export const KuisInteraktifView: React.FC = () => {
       tpKey: selectedTpKey,
       durasiMenit: Math.max(5, Number(cbtDurasi) || 45),
       pinGuru: (cbtPinGuru || '2026').trim() || '2026',
-      materiText: customMateriText,
       bankSoal,
       createdAt: now,
       updatedAt: now,
@@ -2084,31 +2189,90 @@ export const KuisInteraktifView: React.FC = () => {
       </div>
 
       {/* Daftar Kuis CBT HTML Tersimpan (Selalu tampil di mode Generator maupun Reguler) */}
-      {savedCbtQuizzes.length > 0 && (
-        <div className="panel noprint !max-w-none">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div>
-              <h2 className="!border-0 !pb-0 !mb-0.5">
-                Daftar Kuis CBT HTML Tersimpan ({savedCbtQuizzes.length})
-              </h2>
-              <p className="hint !mb-0 text-xs">
-                Semua kuis CBT otomatis tersimpan permanen di peramban, server aplikasi, ikut terunduh pada{' '}
-                <b>Cadangan (.json)</b>, dan tersinkron ke <b>Google Drive</b>.
-              </p>
-            </div>
+      <div className="panel noprint !max-w-none">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+          <div>
+            <h2 className="!border-0 !pb-0 !mb-0.5">
+              Daftar Kuis CBT HTML Tersimpan ({savedCbtQuizzes.length})
+            </h2>
+            <p className="hint !mb-0 text-xs">
+              Semua kuis CBT otomatis tersimpan permanen di peramban (IndexedDB + LocalStorage),
+              server aplikasi, ikut pada <b>Cadangan (.json)</b> &amp; <b>Google Drive</b>, serta
+              tersinkron otomatis lintas komputer &amp; peramban lewat <b>Cloud CBT</b>.
+            </p>
           </div>
-          {cbtSuccessMsg && (
-            <div className="mb-3 p-2.5 rounded-lg bg-[#e7f5ef] border border-[#8ac5b2] text-xs text-[#0b3c32] flex items-center justify-between gap-2">
-              <span className="font-semibold">✓ {cbtSuccessMsg}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {cloudUser ? (
+              <>
+                <span className="badge !bg-[#e7f5ef] !text-[#0b3c32] !border-[#8ac5b2] flex items-center gap-1">
+                  <Cloud className="w-3.5 h-3.5 text-[#047857]" />
+                  Cloud Aktif: {cloudUser.email || cloudUser.displayName || 'Akun Google'}
+                  {cloudLastSyncAt ? ` · ${cloudLastSyncAt}` : ''}
+                </span>
+                <button
+                  type="button"
+                  disabled={cloudSyncing}
+                  onClick={handleCbtCloudSyncNow}
+                  className="btn sm"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                  {cloudSyncing ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCbtCloudSignOut}
+                  className="btn sm"
+                  title="Keluar dari akun sinkronisasi Cloud CBT"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Keluar
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                className="text-[#0b3c32] hover:opacity-70 cursor-pointer"
-                onClick={() => setCbtSuccessMsg(null)}
+                disabled={cloudSyncing}
+                onClick={handleCbtCloudSignIn}
+                className="btn sm primary"
               >
-                <X className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5" />
+                {cloudSyncing ? 'Menghubungkan...' : 'Masuk Google (Sinkron Lintas Komputer)'}
               </button>
-            </div>
-          )}
+            )}
+          </div>
+        </div>
+        {cloudSyncError && (
+          <div className="mb-3 p-2.5 rounded-lg bg-[#fbeeed] border border-[#e3b9b6] text-xs text-[#8a1c16] flex items-center justify-between gap-2">
+            <span>{cloudSyncError}</span>
+            <button
+              type="button"
+              className="text-[#8a1c16] hover:opacity-70 cursor-pointer"
+              onClick={() => setCloudSyncError(null)}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {cbtSuccessMsg && (
+          <div className="mb-3 p-2.5 rounded-lg bg-[#e7f5ef] border border-[#8ac5b2] text-xs text-[#0b3c32] flex items-center justify-between gap-2">
+            <span className="font-semibold">✓ {cbtSuccessMsg}</span>
+            <button
+              type="button"
+              className="text-[#0b3c32] hover:opacity-70 cursor-pointer"
+              onClick={() => setCbtSuccessMsg(null)}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {savedCbtQuizzes.length === 0 ? (
+          <div className="p-3 rounded-lg border border-dashed border-[#c8d6cd] bg-[#f9fbf8] text-xs text-[#51665d]">
+            Belum ada Kuis CBT HTML tersimpan di peramban ini. Buat atau tempel JSON pada{' '}
+            <b>Generator Kuis</b> di atas, atau klik{' '}
+            <b>Masuk Google (Sinkron Lintas Komputer)</b> di kanan atas untuk memulihkan kuis dari
+            komputer/peramban lain.
+          </div>
+        ) : (
           <div className="flex flex-wrap gap-2">
             {savedCbtQuizzes.map((c) => {
               const isSelected = showCbtGenerator && c.id === activeCbtQuiz?.id;
@@ -2160,8 +2324,8 @@ export const KuisInteraktifView: React.FC = () => {
               );
             })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Hasil Generator CBT HTML Standalone */}
       {showCbtGenerator && activeCbtQuiz && cbtBankSoal.length > 0 && (
