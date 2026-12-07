@@ -132,6 +132,21 @@ export const KuisInteraktifView: React.FC = () => {
   const [selectedMapel, setSelectedMapel] = useState<string>(
     mapelList[0] || 'Mata Pelajaran Utama'
   );
+  useEffect(() => {
+    const activeMapelFromLegacy = String(legacy?.identitas?.mapel || '').trim();
+    if (activeMapelFromLegacy && !mapelList.includes(selectedMapel)) {
+      setSelectedMapel(activeMapelFromLegacy);
+    }
+  }, [legacy?.identitas?.mapel, mapelList, selectedMapel]);
+  useEffect(() => {
+    if (bahanSources.length > 0 && !bahanSources.some((b) => b.unitId === selectedUnitId)) {
+      const first = bahanSources[0];
+      setSelectedUnitId(first.unitId);
+      setCustomMateriText(first.plainText);
+      setJudulKuis(`Kuis: ${first.judul}`);
+      setPertemuanJpLabel(formatPertemuanJpLabel(first));
+    }
+  }, [bahanSources, selectedUnitId]);
   const [selectedTpKey, setSelectedTpKey] = useState<string>(dynamicTPs[0]?.key || 'tp1');
   const [pertemuanJpLabel, setPertemuanJpLabel] = useState<string>(() =>
     formatPertemuanJpLabel(bahanSources[0])
@@ -281,24 +296,68 @@ export const KuisInteraktifView: React.FC = () => {
     }
   };
 
+  const selectedSource = useMemo(
+    () => bahanSources.find((b) => b.unitId === selectedUnitId),
+    [bahanSources, selectedUnitId]
+  );
+
+  const normalizeMatchStr = (v?: string) =>
+    String(v || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+
   const savedCbtQuizzes: CbtQuizRecord[] = useMemo(
     () => (Array.isArray(adminState.cbtQuizzes) ? adminState.cbtQuizzes : []),
     [adminState.cbtQuizzes]
   );
-  const [selectedCbtId, setSelectedCbtId] = useState<string>(
-    () => (getAdminGuruState().cbtQuizzes || [])[0]?.id || ''
+
+  const activeMapelNorm = normalizeMatchStr(selectedMapel || legacy?.identitas?.mapel || '');
+
+  const mapelCbtQuizzes: CbtQuizRecord[] = useMemo(() => {
+    if (!activeMapelNorm) return savedCbtQuizzes;
+    return savedCbtQuizzes.filter((c) => normalizeMatchStr(c.mapel) === activeMapelNorm);
+  }, [activeMapelNorm, savedCbtQuizzes]);
+
+  const doesQuizMatchUnit = (
+    c: CbtQuizRecord,
+    unitId: string,
+    source?: BahanAjarSource
+  ): boolean => {
+    if (unitId) {
+      if (c.unitId) return c.unitId === unitId;
+      if (source) {
+        return new RegExp(`\\bpertemuan\\s*${source.meetingNumber}\\b`, 'i').test(c.alokasiJp || '');
+      }
+      return false;
+    }
+    return !c.unitId;
+  };
+
+  const visibleCbtQuizzes: CbtQuizRecord[] = useMemo(
+    () => mapelCbtQuizzes.filter((c) => doesQuizMatchUnit(c, selectedUnitId, selectedSource)),
+    [mapelCbtQuizzes, selectedSource, selectedUnitId]
   );
+
+  const countCbtForUnit = (b: BahanAjarSource) =>
+    mapelCbtQuizzes.filter((c) => doesQuizMatchUnit(c, b.unitId, b)).length;
+
+  const [selectedCbtId, setSelectedCbtId] = useState<string>('');
   const activeCbtQuiz: CbtQuizRecord | undefined = useMemo(
-    () => savedCbtQuizzes.find((c) => c.id === selectedCbtId) || savedCbtQuizzes[0],
-    [savedCbtQuizzes, selectedCbtId]
+    () => visibleCbtQuizzes.find((c) => c.id === selectedCbtId) || visibleCbtQuizzes[0],
+    [visibleCbtQuizzes, selectedCbtId]
   );
   const cbtBankSoal: CbtBankSoalItem[] = activeCbtQuiz?.bankSoal || [];
 
   useEffect(() => {
-    if (savedCbtQuizzes.length > 0 && !savedCbtQuizzes.some((c) => c.id === selectedCbtId)) {
-      setSelectedCbtId(savedCbtQuizzes[0].id);
+    if (visibleCbtQuizzes.length === 0) {
+      if (selectedCbtId) setSelectedCbtId('');
+      return;
     }
-  }, [savedCbtQuizzes, selectedCbtId]);
+    if (!visibleCbtQuizzes.some((c) => c.id === selectedCbtId)) {
+      setSelectedCbtId(visibleCbtQuizzes[0].id);
+    }
+  }, [visibleCbtQuizzes, selectedCbtId]);
 
   const [cbtElemen, setCbtElemen] = useState<string>(() => dynamicTPs[0]?.elemen || 'Materi Pokok');
   const [cbtPgTunggal, setCbtPgTunggal] = useState<number>(15);
@@ -312,10 +371,7 @@ export const KuisInteraktifView: React.FC = () => {
   const [cbtSuccessMsg, setCbtSuccessMsg] = useState<string | null>(null);
   const [cbtOutputTab, setCbtOutputTab] = useState<'preview' | 'editor' | 'json'>('preview');
   const [cbtImportJsonDraft, setCbtImportJsonDraft] = useState<string>('');
-  const [cbtActiveJsonDraft, setCbtActiveJsonDraft] = useState<string>(() => {
-    const first = (getAdminGuruState().cbtQuizzes || [])[0];
-    return first ? JSON.stringify({ bankSoal: first.bankSoal }, null, 2) : '';
-  });
+  const [cbtActiveJsonDraft, setCbtActiveJsonDraft] = useState<string>('');
   const [cbtJsonError, setCbtJsonError] = useState<string | null>(null);
   const [cbtActiveJsonError, setCbtActiveJsonError] = useState<string | null>(null);
   const [cbtShowPrompt, setCbtShowPrompt] = useState<boolean>(false);
@@ -337,11 +393,6 @@ export const KuisInteraktifView: React.FC = () => {
   const [editingEssaySub, setEditingEssaySub] = useState<QuizSubmission | null>(null);
   const [essayScoresDraft, setEssayScoresDraft] = useState<Record<string, number>>({});
 
-  const selectedSource = useMemo(
-    () => bahanSources.find((b) => b.unitId === selectedUnitId),
-    [bahanSources, selectedUnitId]
-  );
-
   const activeQuiz: QuizItem | undefined = useMemo(
     () => adminState.quizzes.find((q) => q.id === selectedQuizId),
     [adminState.quizzes, selectedQuizId]
@@ -354,6 +405,7 @@ export const KuisInteraktifView: React.FC = () => {
 
   const handleSelectBahanSource = (unitId: string) => {
     setSelectedUnitId(unitId);
+    setCbtSuccessMsg(null);
     const found = bahanSources.find((b) => b.unitId === unitId);
     if (found) {
       setCustomMateriText(found.plainText);
@@ -883,7 +935,8 @@ export const KuisInteraktifView: React.FC = () => {
     }));
     setAdminState(updated);
     if (selectedCbtId === id) {
-      setSelectedCbtId((updated.cbtQuizzes || [])[0]?.id || '');
+      const remaining = visibleCbtQuizzes.filter((c) => c.id !== id);
+      setSelectedCbtId(remaining[0]?.id || '');
     }
     setCbtSuccessMsg(null);
     api?.toast('Kuis CBT tersimpan dihapus.');
@@ -1409,8 +1462,8 @@ export const KuisInteraktifView: React.FC = () => {
               <FileCode2 className="w-4 h-4" />
               {showCbtGenerator
                 ? 'Kembali ke Kuis Reguler'
-                : savedCbtQuizzes.length > 0
-                  ? `Generator Kuis (${savedCbtQuizzes.length})`
+                : visibleCbtQuizzes.length > 0
+                  ? `Generator Kuis (${visibleCbtQuizzes.length})`
                   : 'Generator Kuis'}
             </button>
           </div>
@@ -1437,12 +1490,16 @@ export const KuisInteraktifView: React.FC = () => {
                     {bahanSources.length === 0 && (
                       <option value="">(Belum ada pertemuan — tempel teks materi di bawah)</option>
                     )}
-                    {bahanSources.map((b) => (
-                      <option key={b.unitId} value={b.unitId}>
-                        Pertemuan {b.meetingNumber} (Smt {b.smt} · {b.jp} JP): {b.judul}{' '}
-                        {b.hasDeepBahanAjar ? '✓ Materi Mendalam' : b.hasDeepContent ? '(Konten)' : '(Ringkas)'}
-                      </option>
-                    ))}
+                    {bahanSources.map((b) => {
+                      const cbtCnt = countCbtForUnit(b);
+                      return (
+                        <option key={b.unitId} value={b.unitId}>
+                          Pertemuan {b.meetingNumber} (Smt {b.smt} · {b.jp} JP): {b.judul}{' '}
+                          {b.hasDeepBahanAjar ? '✓ Materi Mendalam' : b.hasDeepContent ? '(Konten)' : '(Ringkas)'}
+                          {cbtCnt > 0 ? ` · ★ ${cbtCnt} Kuis CBT` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -1639,6 +1696,30 @@ export const KuisInteraktifView: React.FC = () => {
                         <Code2 className="w-3.5 h-3.5" />
                         {cbtShowImportPanel ? 'Tutup Opsi JSON Manual' : 'Opsi Prompt / Tempel JSON'}
                       </button>
+                      {visibleCbtQuizzes.length === 0 && (
+                        cloudUser ? (
+                          <button
+                            type="button"
+                            disabled={cloudSyncing}
+                            onClick={handleCbtCloudSyncNow}
+                            className="btn sm"
+                            title={`Cloud Aktif: ${cloudUser.email || cloudUser.displayName || 'Google'}`}
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                            {cloudSyncing ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={cloudSyncing}
+                            onClick={handleCbtCloudSignIn}
+                            className="btn sm"
+                          >
+                            <Cloud className="w-3.5 h-3.5 text-[#047857]" />
+                            {cloudSyncing ? 'Menghubungkan...' : 'Sinkron Cloud'}
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
 
@@ -1743,12 +1824,16 @@ export const KuisInteraktifView: React.FC = () => {
                 {bahanSources.length === 0 && (
                   <option value="">(Belum ada pertemuan — tempel teks materi di bawah)</option>
                 )}
-                {bahanSources.map((b) => (
-                  <option key={b.unitId} value={b.unitId}>
-                    Pertemuan {b.meetingNumber} (Smt {b.smt} · {b.jp} JP): {b.judul}{' '}
-                    {b.hasDeepBahanAjar ? '✓ Materi Mendalam' : b.hasDeepContent ? '(Konten)' : '(Ringkas)'}
-                  </option>
-                ))}
+                {bahanSources.map((b) => {
+                  const cbtCnt = countCbtForUnit(b);
+                  return (
+                    <option key={b.unitId} value={b.unitId}>
+                      Pertemuan {b.meetingNumber} (Smt {b.smt} · {b.jp} JP): {b.judul}{' '}
+                      {b.hasDeepBahanAjar ? '✓ Materi Mendalam' : b.hasDeepContent ? '(Konten)' : '(Ringkas)'}
+                      {cbtCnt > 0 ? ` · ★ ${cbtCnt} Kuis CBT` : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -2188,93 +2273,86 @@ export const KuisInteraktifView: React.FC = () => {
         )}
       </div>
 
-      {/* Daftar Kuis CBT HTML Tersimpan (Selalu tampil di mode Generator maupun Reguler) */}
-      <div className="panel noprint !max-w-none">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-          <div>
-            <h2 className="!border-0 !pb-0 !mb-0.5">
-              Daftar Kuis CBT HTML Tersimpan ({savedCbtQuizzes.length})
-            </h2>
-            <p className="hint !mb-0 text-xs">
-              Semua kuis CBT otomatis tersimpan permanen di peramban (IndexedDB + LocalStorage),
-              server aplikasi, ikut pada <b>Cadangan (.json)</b> &amp; <b>Google Drive</b>, serta
-              tersinkron otomatis lintas komputer &amp; peramban lewat <b>Cloud CBT</b>.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {cloudUser ? (
-              <>
-                <span className="badge !bg-[#e7f5ef] !text-[#0b3c32] !border-[#8ac5b2] flex items-center gap-1">
-                  <Cloud className="w-3.5 h-3.5 text-[#047857]" />
-                  Cloud Aktif: {cloudUser.email || cloudUser.displayName || 'Akun Google'}
-                  {cloudLastSyncAt ? ` · ${cloudLastSyncAt}` : ''}
-                </span>
+      {/* Daftar Kuis CBT HTML Tersimpan (Hanya tampil jika Mapel & JP yang dibuka sudah memiliki Kuis CBT) */}
+      {visibleCbtQuizzes.length > 0 && (
+        <div className="panel noprint !max-w-none">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+            <div>
+              <h2 className="!border-0 !pb-0 !mb-0.5">
+                Daftar Kuis CBT HTML Tersimpan ({visibleCbtQuizzes.length})
+              </h2>
+              <p className="hint !mb-0 text-xs">
+                Menampilkan kuis CBT untuk mapel <b>{selectedMapel}</b> ·{' '}
+                <b>{pertemuanJpLabel}</b>. Otomatis tersimpan di peramban, server aplikasi,{' '}
+                <b>Cadangan (.json)</b>, <b>Google Drive</b> &amp; <b>Cloud CBT</b>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {cloudUser ? (
+                <>
+                  <span className="badge !bg-[#e7f5ef] !text-[#0b3c32] !border-[#8ac5b2] flex items-center gap-1">
+                    <Cloud className="w-3.5 h-3.5 text-[#047857]" />
+                    Cloud Aktif: {cloudUser.email || cloudUser.displayName || 'Akun Google'}
+                    {cloudLastSyncAt ? ` · ${cloudLastSyncAt}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={cloudSyncing}
+                    onClick={handleCbtCloudSyncNow}
+                    className="btn sm"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                    {cloudSyncing ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCbtCloudSignOut}
+                    className="btn sm"
+                    title="Keluar dari akun sinkronisasi Cloud CBT"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Keluar
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   disabled={cloudSyncing}
-                  onClick={handleCbtCloudSyncNow}
-                  className="btn sm"
+                  onClick={handleCbtCloudSignIn}
+                  className="btn sm primary"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
-                  {cloudSyncing ? 'Menyinkronkan...' : 'Sinkronkan Cloud'}
+                  <LogIn className="w-3.5 h-3.5" />
+                  {cloudSyncing ? 'Menghubungkan...' : 'Masuk Google (Sinkron Lintas Komputer)'}
                 </button>
-                <button
-                  type="button"
-                  onClick={handleCbtCloudSignOut}
-                  className="btn sm"
-                  title="Keluar dari akun sinkronisasi Cloud CBT"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Keluar
-                </button>
-              </>
-            ) : (
+              )}
+            </div>
+          </div>
+          {cloudSyncError && (
+            <div className="mb-3 p-2.5 rounded-lg bg-[#fbeeed] border border-[#e3b9b6] text-xs text-[#8a1c16] flex items-center justify-between gap-2">
+              <span>{cloudSyncError}</span>
               <button
                 type="button"
-                disabled={cloudSyncing}
-                onClick={handleCbtCloudSignIn}
-                className="btn sm primary"
+                className="text-[#8a1c16] hover:opacity-70 cursor-pointer"
+                onClick={() => setCloudSyncError(null)}
               >
-                <LogIn className="w-3.5 h-3.5" />
-                {cloudSyncing ? 'Menghubungkan...' : 'Masuk Google (Sinkron Lintas Komputer)'}
+                <X className="w-3.5 h-3.5" />
               </button>
-            )}
-          </div>
-        </div>
-        {cloudSyncError && (
-          <div className="mb-3 p-2.5 rounded-lg bg-[#fbeeed] border border-[#e3b9b6] text-xs text-[#8a1c16] flex items-center justify-between gap-2">
-            <span>{cloudSyncError}</span>
-            <button
-              type="button"
-              className="text-[#8a1c16] hover:opacity-70 cursor-pointer"
-              onClick={() => setCloudSyncError(null)}
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-        {cbtSuccessMsg && (
-          <div className="mb-3 p-2.5 rounded-lg bg-[#e7f5ef] border border-[#8ac5b2] text-xs text-[#0b3c32] flex items-center justify-between gap-2">
-            <span className="font-semibold">✓ {cbtSuccessMsg}</span>
-            <button
-              type="button"
-              className="text-[#0b3c32] hover:opacity-70 cursor-pointer"
-              onClick={() => setCbtSuccessMsg(null)}
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-        {savedCbtQuizzes.length === 0 ? (
-          <div className="p-3 rounded-lg border border-dashed border-[#c8d6cd] bg-[#f9fbf8] text-xs text-[#51665d]">
-            Belum ada Kuis CBT HTML tersimpan di peramban ini. Buat atau tempel JSON pada{' '}
-            <b>Generator Kuis</b> di atas, atau klik{' '}
-            <b>Masuk Google (Sinkron Lintas Komputer)</b> di kanan atas untuk memulihkan kuis dari
-            komputer/peramban lain.
-          </div>
-        ) : (
+            </div>
+          )}
+          {cbtSuccessMsg && (
+            <div className="mb-3 p-2.5 rounded-lg bg-[#e7f5ef] border border-[#8ac5b2] text-xs text-[#0b3c32] flex items-center justify-between gap-2">
+              <span className="font-semibold">✓ {cbtSuccessMsg}</span>
+              <button
+                type="button"
+                className="text-[#0b3c32] hover:opacity-70 cursor-pointer"
+                onClick={() => setCbtSuccessMsg(null)}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
-            {savedCbtQuizzes.map((c) => {
+            {visibleCbtQuizzes.map((c) => {
               const isSelected = showCbtGenerator && c.id === activeCbtQuiz?.id;
               return (
                 <div
@@ -2324,8 +2402,8 @@ export const KuisInteraktifView: React.FC = () => {
               );
             })}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Hasil Generator CBT HTML Standalone */}
       {showCbtGenerator && activeCbtQuiz && cbtBankSoal.length > 0 && (
