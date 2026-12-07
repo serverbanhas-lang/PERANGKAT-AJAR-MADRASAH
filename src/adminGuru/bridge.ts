@@ -53,6 +53,33 @@ export function getDefaultAdminGuruState(): AdminGuruState {
   };
 }
 
+export function sanitizeCbtQuizzesList(raw: unknown): CbtQuizRecord[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((c): c is CbtQuizRecord => Boolean(c && typeof c === 'object' && Array.isArray(c.bankSoal)))
+    .map((c, idx) => ({
+      ...c,
+      id: String(c.id || `cbt_${idx}_${Date.now()}`),
+      judulTopik: String(c.judulTopik || 'Kuis CBT').trim(),
+      mapel: String(c.mapel || 'Mata Pelajaran').trim(),
+      elemen: String(c.elemen || '').trim(),
+      tingkatLabel: String(c.tingkatLabel || 'XI').trim(),
+      faseLabel: String(c.faseLabel || 'Fase F').trim(),
+      alokasiJp: String(c.alokasiJp || '2 JP').trim(),
+      tujuanPembelajaran: String(c.tujuanPembelajaran || '-').trim(),
+      kelasId: String(c.kelasId || ''),
+      daftarKelas: Array.isArray(c.daftarKelas) ? c.daftarKelas.map(String) : [],
+      durasiMenit: Math.max(5, Number(c.durasiMenit) || 45),
+      pinGuru: String(c.pinGuru || '2026').trim() || '2026',
+      bankSoal: c.bankSoal.map((b, bi) => ({
+        ...b,
+        nomor: Number(b.nomor) || bi + 1,
+      })),
+      createdAt: String(c.createdAt || new Date().toISOString()),
+      updatedAt: String(c.updatedAt || new Date().toISOString()),
+    }));
+}
+
 export function normalizeAdminGuruState(raw: unknown): AdminGuruState {
   const def = getDefaultAdminGuruState();
   if (!raw || typeof raw !== 'object') return def;
@@ -87,31 +114,7 @@ export function normalizeAdminGuruState(raw: unknown): AdminGuruState {
   const grades: Record<string, GradeBookData> =
     src.grades && typeof src.grades === 'object' ? { ...src.grades } : {};
   const quizzes = Array.isArray(src.quizzes) ? src.quizzes.map((q) => ({ ...q })) : [];
-  const cbtQuizzes: CbtQuizRecord[] = Array.isArray(src.cbtQuizzes)
-    ? src.cbtQuizzes
-        .filter((c): c is CbtQuizRecord => Boolean(c && typeof c === 'object' && Array.isArray(c.bankSoal)))
-        .map((c, idx) => ({
-          ...c,
-          id: String(c.id || `cbt_${idx}_${Date.now()}`),
-          judulTopik: String(c.judulTopik || 'Kuis CBT').trim(),
-          mapel: String(c.mapel || 'Mata Pelajaran').trim(),
-          elemen: String(c.elemen || '').trim(),
-          tingkatLabel: String(c.tingkatLabel || 'XI').trim(),
-          faseLabel: String(c.faseLabel || 'Fase F').trim(),
-          alokasiJp: String(c.alokasiJp || '2 JP').trim(),
-          tujuanPembelajaran: String(c.tujuanPembelajaran || '-').trim(),
-          kelasId: String(c.kelasId || ''),
-          daftarKelas: Array.isArray(c.daftarKelas) ? c.daftarKelas.map(String) : [],
-          durasiMenit: Math.max(5, Number(c.durasiMenit) || 45),
-          pinGuru: String(c.pinGuru || '2026').trim() || '2026',
-          bankSoal: c.bankSoal.map((b, bi) => ({
-            ...b,
-            nomor: Number(b.nomor) || bi + 1,
-          })),
-          createdAt: String(c.createdAt || new Date().toISOString()),
-          updatedAt: String(c.updatedAt || new Date().toISOString()),
-        }))
-    : [];
+  const cbtQuizzes = sanitizeCbtQuizzesList(src.cbtQuizzes);
   const mediaPembelajaran = Array.isArray(src.mediaPembelajaran)
     ? src.mediaPembelajaran.map((m) => ({
         ...m,
@@ -571,6 +574,149 @@ export function subscribeMasterStudents(listener: () => void): () => void {
   return () => window.removeEventListener('ma:master-students-updated', handler);
 }
 
+export const CBT_QUIZZES_STORAGE_KEY = 'ma-banu-hasyim-cbt-quizzes-v1';
+
+export interface CbtQuizzesBackupPayload {
+  items: CbtQuizRecord[];
+  deletedIds: string[];
+  updatedAt: string | null;
+}
+
+export function readCbtQuizzesBackup(): CbtQuizzesBackupPayload {
+  const empty: CbtQuizzesBackupPayload = { items: [], deletedIds: [], updatedAt: null };
+  if (typeof window === 'undefined' || !window.localStorage) return empty;
+  try {
+    const raw = window.localStorage.getItem(CBT_QUIZZES_STORAGE_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return empty;
+    return {
+      items: sanitizeCbtQuizzesList(parsed.items),
+      deletedIds: Array.isArray(parsed.deletedIds) ? parsed.deletedIds.map(String) : [],
+      updatedAt: parsed.updatedAt ? String(parsed.updatedAt) : null,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function mergeCbtQuizzesLists(
+  primary: CbtQuizRecord[],
+  secondary: CbtQuizRecord[],
+  deletedIds: Set<string>
+): CbtQuizRecord[] {
+  const map = new Map<string, CbtQuizRecord>();
+  const add = (rec: CbtQuizRecord) => {
+    if (!rec?.id || deletedIds.has(rec.id)) return;
+    const existing = map.get(rec.id);
+    if (!existing) {
+      map.set(rec.id, rec);
+      return;
+    }
+    const exTs = Date.parse(existing.updatedAt || existing.createdAt || '') || 0;
+    const curTs = Date.parse(rec.updatedAt || rec.createdAt || '') || 0;
+    if (curTs >= exTs) {
+      map.set(rec.id, rec);
+    }
+  };
+  secondary.forEach(add);
+  primary.forEach(add);
+  return Array.from(map.values()).sort((a, b) => {
+    const ta = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+    const tb = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+    return tb - ta;
+  });
+}
+
+export function writeCbtQuizzesBackup(
+  items: CbtQuizRecord[],
+  deletedIds: string[],
+  syncToServer = true
+): CbtQuizzesBackupPayload {
+  const cleanItems = sanitizeCbtQuizzesList(items);
+  const cleanDeleted = Array.from(new Set(deletedIds.map(String).filter(Boolean))).slice(-500);
+  const payload: CbtQuizzesBackupPayload = {
+    items: cleanItems,
+    deletedIds: cleanDeleted,
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(CBT_QUIZZES_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore quota error
+    }
+    if (syncToServer) {
+      fetch('/api/cbt-quizzes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: cleanItems,
+          deletedIds: cleanDeleted,
+        }),
+      }).catch(() => {});
+    }
+  }
+  return payload;
+}
+
+export async function syncCbtQuizzesWithServer(): Promise<CbtQuizRecord[]> {
+  const localBackup = readCbtQuizzesBackup();
+  const s = getLegacyState();
+  const stateList = sanitizeCbtQuizzesList(s?.adminGuru?.cbtQuizzes);
+  const localDeleted = new Set(localBackup.deletedIds);
+  const localMerged = mergeCbtQuizzesLists(stateList, localBackup.items, localDeleted);
+
+  try {
+    const res = await fetch('/api/cbt-quizzes');
+    if (!res.ok) return localMerged;
+    const remote = (await res.json()) as Partial<CbtQuizzesBackupPayload>;
+    const remoteItems = sanitizeCbtQuizzesList(remote?.items);
+    const remoteDeleted = Array.isArray(remote?.deletedIds) ? remote.deletedIds.map(String) : [];
+
+    // Re-added items in local state override remote deletion; otherwise respect union of deletions
+    const localIds = new Set(localMerged.map((i) => i.id));
+    const combinedDeleted = new Set(
+      [...localDeleted, ...remoteDeleted].filter((id) => !localIds.has(id))
+    );
+    const merged = mergeCbtQuizzesLists(localMerged, remoteItems, combinedDeleted);
+
+    if (
+      merged.length !== localMerged.length ||
+      JSON.stringify(merged.map((m) => `${m.id}:${m.updatedAt}`)) !==
+        JSON.stringify(localMerged.map((m) => `${m.id}:${m.updatedAt}`))
+    ) {
+      writeCbtQuizzesBackup(merged, Array.from(combinedDeleted), false);
+      const api = getAppApi();
+      const curState = api?.getState();
+      if (curState) {
+        curState.adminGuru = normalizeAdminGuruState({
+          ...(curState.adminGuru || {}),
+          cbtQuizzes: merged,
+        });
+        if (api?.saveNow) api.saveNow();
+        else api?.save();
+      }
+    } else if (
+      localMerged.length > 0 &&
+      localMerged.some((it) => !remoteItems.some((r) => r.id === it.id))
+    ) {
+      await fetch('/api/cbt-quizzes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: merged,
+          deletedIds: Array.from(combinedDeleted),
+        }),
+      }).catch(() => {});
+    }
+
+    return merged;
+  } catch {
+    return localMerged;
+  }
+}
+
 export function getAppApi(): AppApiBridge | null {
   return typeof window !== 'undefined' ? window.__APP_API || null : null;
 }
@@ -587,6 +733,7 @@ export function getLegacyState(): LegacyAppState | null {
 
 export function getAdminGuruState(): AdminGuruState {
   const master = readGlobalMasterStore();
+  const cbtBackup = readCbtQuizzesBackup();
   const s = getLegacyState();
   if (!s) {
     const def = getDefaultAdminGuruState();
@@ -594,6 +741,7 @@ export function getAdminGuruState(): AdminGuruState {
       ...def,
       classes: master.classes,
       students: master.students,
+      cbtQuizzes: cbtBackup.items,
     };
   }
   const normalized = normalizeAdminGuruState(s.adminGuru);
@@ -629,10 +777,16 @@ export function getAdminGuruState(): AdminGuruState {
     }
   }
 
+  const stateCbt = normalized.cbtQuizzes || [];
+  const stateCbtIds = new Set(stateCbt.map((c) => c.id));
+  const cbtDeletedSet = new Set(cbtBackup.deletedIds.filter((id) => !stateCbtIds.has(id)));
+  const mergedCbt = mergeCbtQuizzesLists(stateCbt, cbtBackup.items, cbtDeletedSet);
+
   const combined: AdminGuruState = {
     ...normalized,
     classes: finalClasses,
     students: finalStudents,
+    cbtQuizzes: mergedCbt,
   };
   s.adminGuru = combined;
   return combined;
@@ -677,8 +831,27 @@ export function updateAdminGuruState(
     );
   }
 
+  const prevCbt = prev.cbtQuizzes || [];
+  const nextCbt = next.cbtQuizzes || [];
+  const cbtChanged = JSON.stringify(prevCbt) !== JSON.stringify(nextCbt);
+  if (cbtChanged) {
+    const prevCbtIds = new Set(prevCbt.map((c) => c.id));
+    const nextCbtIds = new Set(nextCbt.map((c) => c.id));
+    const deletedCbt = prevCbt.filter((c) => !nextCbtIds.has(c.id)).map((c) => c.id);
+    const reAddedCbt = nextCbt.filter((c) => !prevCbtIds.has(c.id)).map((c) => c.id);
+    const curBackup = readCbtQuizzesBackup();
+    const updatedCbtDeleted = curBackup.deletedIds
+      .filter((id) => !reAddedCbt.includes(id) && !nextCbtIds.has(id))
+      .concat(deletedCbt);
+    writeCbtQuizzesBackup(nextCbt, updatedCbtDeleted, true);
+  }
+
   s.adminGuru = next;
-  api.save();
+  if (api.saveNow) {
+    api.saveNow();
+  } else {
+    api.save();
+  }
   return next;
 }
 

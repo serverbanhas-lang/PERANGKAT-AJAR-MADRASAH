@@ -639,6 +639,40 @@ function __writeGlobalMasterStore(patch) {
   return full;
 }
 
+const GLOBAL_CBT_QUIZZES_KEY = 'ma-banu-hasyim-cbt-quizzes-v1';
+
+function __readGlobalCbtBackup() {
+  const empty = { items: [], deletedIds: [], updatedAt: null };
+  try {
+    const raw = localStorage.getItem(GLOBAL_CBT_QUIZZES_KEY);
+    if (!raw) return empty;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return empty;
+    return {
+      items: Array.isArray(p.items) ? p.items.filter(c => c && typeof c === 'object' && Array.isArray(c.bankSoal)) : [],
+      deletedIds: Array.isArray(p.deletedIds) ? p.deletedIds.map(String) : [],
+      updatedAt: p.updatedAt ? String(p.updatedAt) : null
+    };
+  } catch (_) {
+    return empty;
+  }
+}
+
+function __mergeCbtArrays(primary, secondary, deletedSet) {
+  const map = new Map();
+  const push = (rec) => {
+    if (!rec || typeof rec !== 'object' || !rec.id || !Array.isArray(rec.bankSoal) || deletedSet.has(rec.id)) return;
+    const prev = map.get(rec.id);
+    if (!prev) { map.set(rec.id, rec); return; }
+    const pt = Date.parse(prev.updatedAt || prev.createdAt || '') || 0;
+    const ct = Date.parse(rec.updatedAt || rec.createdAt || '') || 0;
+    if (ct >= pt) map.set(rec.id, rec);
+  };
+  (secondary || []).forEach(push);
+  (primary || []).forEach(push);
+  return Array.from(map.values()).sort((a, b) => (Date.parse(b.updatedAt || b.createdAt || '') || 0) - (Date.parse(a.updatedAt || a.createdAt || '') || 0));
+}
+
 function __hydrateRootAdminGuru(st, mergeIncoming) {
   if (!st || typeof st !== 'object') return st;
   let master = __readGlobalMasterStore();
@@ -653,12 +687,18 @@ function __hydrateRootAdminGuru(st, mergeIncoming) {
       master = __writeGlobalMasterStore({ classes: merged.classes, students: merged.students });
     }
   }
+  const cbtBackup = __readGlobalCbtBackup();
+  const inCbt = Array.isArray(ag.cbtQuizzes) ? ag.cbtQuizzes.filter(c => c && typeof c === 'object' && Array.isArray(c.bankSoal)) : [];
+  const inCbtIds = new Set(inCbt.map(c => c.id));
+  const cbtDelSet = new Set((cbtBackup.deletedIds || []).filter(id => !inCbtIds.has(id)));
+  const mergedCbt = __mergeCbtArrays(inCbt, cbtBackup.items, cbtDelSet);
   st.adminGuru = Object.assign(
     { attendance: {}, journals: [], grades: {}, quizzes: [], cbtQuizzes: [], mediaPembelajaran: [] },
     ag,
     {
       classes: master.classes.map(c => Object.assign({}, c)),
-      students: master.students.map(s => Object.assign({}, s))
+      students: master.students.map(s => Object.assign({}, s)),
+      cbtQuizzes: mergedCbt
     }
   );
   return st;
@@ -779,6 +819,36 @@ function __restoreMasterFromPackage(pkg) {
       })
     }).catch(() => {});
   }
+
+  // Pulihkan juga Kuis CBT HTML dari paket cadangan (Drive / file .json)
+  const restoredCbt = [];
+  const collectCbt = (st) => {
+    const list = st && st.adminGuru && Array.isArray(st.adminGuru.cbtQuizzes) ? st.adminGuru.cbtQuizzes : [];
+    list.forEach(c => {
+      if (c && typeof c === 'object' && c.id && Array.isArray(c.bankSoal)) restoredCbt.push(c);
+    });
+  };
+  collectCbt(pkg.aktif);
+  if (pkg.ruang && typeof pkg.ruang === 'object') {
+    Object.values(pkg.ruang).forEach(collectCbt);
+  }
+  if (restoredCbt.length) {
+    const curCbt = __readGlobalCbtBackup();
+    const rIds = new Set(restoredCbt.map(c => c.id));
+    const delSet = new Set((curCbt.deletedIds || []).filter(id => !rIds.has(id)));
+    const mergedCbt = __mergeCbtArrays(restoredCbt, curCbt.items, delSet);
+    const cbtFull = {
+      items: mergedCbt,
+      deletedIds: Array.from(delSet).slice(-500),
+      updatedAt: new Date().toISOString()
+    };
+    try { localStorage.setItem(GLOBAL_CBT_QUIZZES_KEY, JSON.stringify(cbtFull)); } catch (_) {}
+    fetch('/api/cbt-quizzes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: cbtFull.items, deletedIds: cbtFull.deletedIds })
+    }).catch(() => {});
+  }
 }
 
 function __syncRestoredQuizzesToServer(pkg) {
@@ -842,6 +912,10 @@ window.addEventListener('ma:master-students-updated', () => {
 window.__APP_API = {
   getState: () => S,
   save,
+  saveNow: () => {
+    if (typeof saveNow === 'function') saveNow();
+    if (typeof window.driveScheduleSync === 'function') window.driveScheduleSync(600);
+  },
   rerender,
   toast,
   kaldikCompute,

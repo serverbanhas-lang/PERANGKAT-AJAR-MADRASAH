@@ -41,6 +41,7 @@ import {
   getStudentsByKelas,
   parseImportedQuizJson,
   subscribeMasterStudents,
+  syncCbtQuizzesWithServer,
   updateAdminGuruState,
 } from './bridge';
 import type { BahanAjarSource } from './bridge';
@@ -142,21 +143,37 @@ export const KuisInteraktifView: React.FC = () => {
   const [canvasMenjodohkan, setCanvasMenjodohkan] = useState<number>(2);
   const [canvasBenarSalah, setCanvasBenarSalah] = useState<number>(3);
 
-  // Generator Kuis CBT HTML (Kerangka Akidah/Madrasah 1-File HTML) - Tersimpan permanen di adminState.cbtQuizzes
+  // Generator Kuis CBT HTML (Kerangka Akidah/Madrasah 1-File HTML) - Tersimpan permanen di adminState.cbtQuizzes + localStorage + Server + Drive
   const [showCbtGenerator, setShowCbtGenerator] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem('ma_banu_hasyim_kuis_cbt_mode') === '1';
+      return (
+        localStorage.getItem('ma_banu_hasyim_kuis_cbt_mode') === '1' ||
+        sessionStorage.getItem('ma_banu_hasyim_kuis_cbt_mode') === '1'
+      );
     } catch {
       return false;
     }
   });
   useEffect(() => {
     try {
+      localStorage.setItem('ma_banu_hasyim_kuis_cbt_mode', showCbtGenerator ? '1' : '0');
       sessionStorage.setItem('ma_banu_hasyim_kuis_cbt_mode', showCbtGenerator ? '1' : '0');
     } catch {
       // ignore storage quota errors
     }
   }, [showCbtGenerator]);
+
+  useEffect(() => {
+    let cancelled = false;
+    syncCbtQuizzesWithServer().then(() => {
+      if (!cancelled) {
+        setAdminState(getAdminGuruState());
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const savedCbtQuizzes: CbtQuizRecord[] = useMemo(
     () => (Array.isArray(adminState.cbtQuizzes) ? adminState.cbtQuizzes : []),
@@ -171,6 +188,12 @@ export const KuisInteraktifView: React.FC = () => {
   );
   const cbtBankSoal: CbtBankSoalItem[] = activeCbtQuiz?.bankSoal || [];
 
+  useEffect(() => {
+    if (savedCbtQuizzes.length > 0 && !savedCbtQuizzes.some((c) => c.id === selectedCbtId)) {
+      setSelectedCbtId(savedCbtQuizzes[0].id);
+    }
+  }, [savedCbtQuizzes, selectedCbtId]);
+
   const [cbtElemen, setCbtElemen] = useState<string>(() => dynamicTPs[0]?.elemen || 'Materi Pokok');
   const [cbtPgTunggal, setCbtPgTunggal] = useState<number>(15);
   const [cbtPgKompleks, setCbtPgKompleks] = useState<number>(5);
@@ -180,6 +203,7 @@ export const KuisInteraktifView: React.FC = () => {
   const [cbtPinGuru, setCbtPinGuru] = useState<string>('2026');
   const [cbtGenerating, setCbtGenerating] = useState<boolean>(false);
   const [cbtError, setCbtError] = useState<string | null>(null);
+  const [cbtSuccessMsg, setCbtSuccessMsg] = useState<string | null>(null);
   const [cbtOutputTab, setCbtOutputTab] = useState<'preview' | 'editor' | 'json'>('preview');
   const [cbtImportJsonDraft, setCbtImportJsonDraft] = useState<string>('');
   const [cbtActiveJsonDraft, setCbtActiveJsonDraft] = useState<string>(() => {
@@ -685,10 +709,13 @@ export const KuisInteraktifView: React.FC = () => {
       if (bankSoal.length === 0) {
         throw new Error('AI tidak menghasilkan soal CBT. Coba ulangi.');
       }
-      saveNewCbtQuizRecord(bankSoal);
+      const rec = saveNewCbtQuizRecord(bankSoal);
       setCbtJsonError(null);
       setCbtOutputTab('preview');
-      api?.toast(`Kuis CBT HTML (${bankSoal.length} soal) dibuat & tersimpan otomatis ke browser & Drive!`);
+      setCbtSuccessMsg(
+        `Kuis CBT "${rec.judulTopik}" (${bankSoal.length} soal) berhasil dibuat & tersimpan permanen.`
+      );
+      api?.toast(`Kuis CBT HTML (${bankSoal.length} soal) dibuat & tersimpan otomatis ke browser, server & Drive!`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal membuat kuis CBT HTML.';
       setCbtError(msg);
@@ -753,21 +780,36 @@ export const KuisInteraktifView: React.FC = () => {
     if (selectedCbtId === id) {
       setSelectedCbtId((updated.cbtQuizzes || [])[0]?.id || '');
     }
+    setCbtSuccessMsg(null);
     api?.toast('Kuis CBT tersimpan dihapus.');
   };
 
-  const handleDownloadCbtHtml = () => {
-    if (!generatedCbtHtml) return;
-    const blob = new Blob([generatedCbtHtml], { type: 'text/html;charset=utf-8' });
+  const handleDownloadCbtHtmlForRecord = (rec: CbtQuizRecord) => {
+    if (!rec || !rec.bankSoal || rec.bankSoal.length === 0) return;
+    const html = buildCbtStandaloneHtml({
+      namaSekolah: legacy?.identitas?.namaSekolah || 'MAS BANU HASYIM',
+      tahunPelajaran: legacy?.identitas?.tahun || '2026 - 2027',
+      semester: cbtMetadata.semester,
+      mapel: rec.mapel || cbtMetadata.mapel,
+      elemen: rec.elemen || cbtMetadata.elemen,
+      tingkatLabel: rec.tingkatLabel || cbtMetadata.tingkatLabel,
+      faseLabel: rec.faseLabel || cbtMetadata.faseLabel,
+      alokasiJp: rec.alokasiJp || cbtMetadata.alokasiJp,
+      judulTopik: rec.judulTopik || cbtMetadata.judulTopik,
+      tujuanPembelajaran: rec.tujuanPembelajaran || cbtMetadata.tujuanPembelajaran,
+      pinGuru: rec.pinGuru || cbtPinGuru,
+      durasiMenit: rec.durasiMenit || cbtDurasi,
+      daftarKelas:
+        rec.daftarKelas && rec.daftarKelas.length > 0 ? rec.daftarKelas : cbtMetadata.daftarKelas,
+      bankSoal: rec.bankSoal,
+    });
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const targetMapel = activeCbtQuiz?.mapel || cbtMetadata.mapel;
-    const targetTingkat = activeCbtQuiz?.tingkatLabel || cbtMetadata.tingkatLabel;
-    const targetTopik = activeCbtQuiz?.judulTopik || cbtMetadata.judulTopik;
-    const cleanMapel = targetMapel.replace(/[^A-Za-z0-9_-]/g, '_');
-    const cleanTopik = targetTopik.slice(0, 32).replace(/[^A-Za-z0-9_-]/g, '_');
+    const cleanMapel = (rec.mapel || 'Mapel').replace(/[^A-Za-z0-9_-]/g, '_');
+    const cleanTopik = (rec.judulTopik || 'Topik').slice(0, 32).replace(/[^A-Za-z0-9_-]/g, '_');
     a.href = url;
-    a.download = `CBT_${cleanMapel}_${targetTingkat}_${cleanTopik}.html`;
+    a.download = `CBT_${cleanMapel}_${rec.tingkatLabel || 'XI'}_${cleanTopik}.html`;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => {
@@ -775,6 +817,12 @@ export const KuisInteraktifView: React.FC = () => {
       a.remove();
     }, 300);
     api?.toast('File CBT HTML lengkap (.html) berhasil diunduh! Siap dibagikan ke siswa.');
+  };
+
+  const handleDownloadCbtHtml = () => {
+    if (activeCbtQuiz) {
+      handleDownloadCbtHtmlForRecord(activeCbtQuiz);
+    }
   };
 
   const handleCopyCbtHtml = async () => {
@@ -808,12 +856,19 @@ export const KuisInteraktifView: React.FC = () => {
       if (mode === 'replace-active' && activeCbtQuiz) {
         mutateActiveCbtQuiz((rec) => ({ ...rec, bankSoal: parsed }));
         setCbtActiveJsonDraft(JSON.stringify({ bankSoal: parsed }, null, 2));
+        setCbtSuccessMsg(
+          `Kuis CBT "${activeCbtQuiz.judulTopik}" (${parsed.length} soal) berhasil diperbarui & tersimpan permanen.`
+        );
         api?.toast(`Kuis CBT "${activeCbtQuiz.judulTopik}" diperbarui (${parsed.length} soal) & tersimpan otomatis!`);
       } else {
-        saveNewCbtQuizRecord(parsed);
-        api?.toast(`${parsed.length} soal CBT berhasil dimuat & tersimpan otomatis di browser & Google Drive!`);
+        const rec = saveNewCbtQuizRecord(parsed);
+        setCbtSuccessMsg(
+          `Kuis CBT "${rec.judulTopik}" (${parsed.length} soal) berhasil disimpan ke browser, server, cadangan laptop & Google Drive!`
+        );
+        api?.toast(`${parsed.length} soal CBT berhasil dimuat & tersimpan permanen!`);
       }
       setCbtImportJsonDraft('');
+      setCbtShowImportPanel(false);
       setCbtOutputTab('preview');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Format JSON BANK_SOAL tidak valid.';
@@ -830,7 +885,10 @@ export const KuisInteraktifView: React.FC = () => {
       mutateActiveCbtQuiz((rec) => ({ ...rec, bankSoal: parsed }));
       setCbtActiveJsonDraft(JSON.stringify({ bankSoal: parsed }, null, 2));
       setCbtOutputTab('preview');
-      api?.toast(`Perubahan ${parsed.length} soal CBT tersimpan otomatis ke browser & Google Drive!`);
+      setCbtSuccessMsg(
+        `Perubahan ${parsed.length} soal pada "${activeCbtQuiz.judulTopik}" tersimpan permanen.`
+      );
+      api?.toast(`Perubahan ${parsed.length} soal CBT tersimpan otomatis ke browser, server & Google Drive!`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Format JSON BANK_SOAL tidak valid.';
       setCbtActiveJsonError(msg);
@@ -845,11 +903,15 @@ export const KuisInteraktifView: React.FC = () => {
       const text = await file.text();
       setCbtImportJsonDraft(text);
       const parsed = parseCbtBankSoalJson(text);
-      saveNewCbtQuizRecord(parsed);
+      const rec = saveNewCbtQuizRecord(parsed);
       setCbtImportJsonDraft('');
       setCbtJsonError(null);
+      setCbtShowImportPanel(false);
       setCbtOutputTab('preview');
-      api?.toast(`File JSON (${parsed.length} soal) berhasil dimuat & tersimpan otomatis!`);
+      setCbtSuccessMsg(
+        `File JSON "${rec.judulTopik}" (${parsed.length} soal) berhasil disimpan permanen.`
+      );
+      api?.toast(`File JSON (${parsed.length} soal) berhasil dimuat & tersimpan permanen!`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal membaca file JSON BANK_SOAL.';
       setCbtJsonError(msg);
@@ -2021,8 +2083,8 @@ export const KuisInteraktifView: React.FC = () => {
         )}
       </div>
 
-      {/* Daftar Kuis CBT HTML Tersimpan (Browser, Cadangan Laptop & Google Drive) */}
-      {showCbtGenerator && savedCbtQuizzes.length > 0 && (
+      {/* Daftar Kuis CBT HTML Tersimpan (Selalu tampil di mode Generator maupun Reguler) */}
+      {savedCbtQuizzes.length > 0 && (
         <div className="panel noprint !max-w-none">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
@@ -2030,14 +2092,26 @@ export const KuisInteraktifView: React.FC = () => {
                 Daftar Kuis CBT HTML Tersimpan ({savedCbtQuizzes.length})
               </h2>
               <p className="hint !mb-0 text-xs">
-                Semua kuis CBT otomatis tersimpan di peramban, ikut terunduh pada{' '}
+                Semua kuis CBT otomatis tersimpan permanen di peramban, server aplikasi, ikut terunduh pada{' '}
                 <b>Cadangan (.json)</b>, dan tersinkron ke <b>Google Drive</b>.
               </p>
             </div>
           </div>
+          {cbtSuccessMsg && (
+            <div className="mb-3 p-2.5 rounded-lg bg-[#e7f5ef] border border-[#8ac5b2] text-xs text-[#0b3c32] flex items-center justify-between gap-2">
+              <span className="font-semibold">✓ {cbtSuccessMsg}</span>
+              <button
+                type="button"
+                className="text-[#0b3c32] hover:opacity-70 cursor-pointer"
+                onClick={() => setCbtSuccessMsg(null)}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             {savedCbtQuizzes.map((c) => {
-              const isSelected = c.id === activeCbtQuiz?.id;
+              const isSelected = showCbtGenerator && c.id === activeCbtQuiz?.id;
               return (
                 <div
                   key={c.id}
@@ -2049,13 +2123,30 @@ export const KuisInteraktifView: React.FC = () => {
                 >
                   <button
                     type="button"
-                    onClick={() => setSelectedCbtId(c.id)}
+                    onClick={() => {
+                      setSelectedCbtId(c.id);
+                      setShowCbtGenerator(true);
+                      setCbtOutputTab('preview');
+                    }}
                     className="text-left cursor-pointer"
                   >
-                    <div className="font-bold text-xs">{c.judulTopik}</div>
+                    <div className="font-bold text-xs flex items-center gap-1.5">
+                      <span>{c.judulTopik}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-[#047857] text-white text-[10px]">
+                        CBT HTML
+                      </span>
+                    </div>
                     <div className="text-[11px] text-[#64736c]">
                       {c.mapel} · {c.tingkatLabel} · {c.bankSoal.length} soal · PIN {c.pinGuru}
                     </div>
+                  </button>
+                  <button
+                    type="button"
+                    title="Unduh file CBT HTML (.html)"
+                    onClick={() => handleDownloadCbtHtmlForRecord(c)}
+                    className="p-1 rounded text-[#0c6a5a] hover:bg-[#e7f5ef] cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"

@@ -12,6 +12,7 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.join(__dirname, '.data');
 const QUIZZES_FILE = path.join(DATA_DIR, 'quizzes.json');
 const MASTER_STUDENTS_FILE = path.join(DATA_DIR, 'master-students.json');
+const CBT_QUIZZES_FILE = path.join(DATA_DIR, 'cbt-quizzes.json');
 
 interface QuizQuestionRecord {
   id: string;
@@ -148,6 +149,39 @@ function saveMasterStudentsStore(store: MasterStudentsStore): void {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   fs.writeFileSync(MASTER_STUDENTS_FILE, JSON.stringify(store, null, 2), 'utf8');
+}
+
+interface CbtQuizzesStore {
+  items: Array<Record<string, unknown>>;
+  deletedIds: string[];
+  updatedAt: string | null;
+}
+
+function readCbtQuizzesStore(): CbtQuizzesStore {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(CBT_QUIZZES_FILE)) {
+    return { items: [], deletedIds: [], updatedAt: null };
+  }
+  try {
+    const raw = fs.readFileSync(CBT_QUIZZES_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      items: Array.isArray(parsed?.items) ? parsed.items : [],
+      deletedIds: Array.isArray(parsed?.deletedIds) ? parsed.deletedIds.map(String) : [],
+      updatedAt: parsed?.updatedAt ? String(parsed.updatedAt) : null,
+    };
+  } catch {
+    return { items: [], deletedIds: [], updatedAt: null };
+  }
+}
+
+function saveCbtQuizzesStore(store: CbtQuizzesStore): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(CBT_QUIZZES_FILE, JSON.stringify(store, null, 2), 'utf8');
 }
 
 function getGenAI(): GoogleGenAI {
@@ -1243,6 +1277,88 @@ INSTRUKSI PENYUSUNAN SLIDE POWERPOINT:
 
   app.post('/api/master-students', handleSaveMasterStudents);
   app.put('/api/master-students', handleSaveMasterStudents);
+
+  // Penyimpanan persisten Kuis CBT HTML Generator (terjaga lintas menu & sesi)
+  app.get('/api/cbt-quizzes', (_req, res) => {
+    try {
+      res.json(readCbtQuizzesStore());
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal membaca data kuis CBT.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/cbt-quizzes', (req, res) => {
+    try {
+      const body = req.body || {};
+      const incomingItems = Array.isArray(body.items) ? body.items : [];
+      const incomingDeleted = Array.isArray(body.deletedIds) ? body.deletedIds.map(String) : [];
+      const current = readCbtQuizzesStore();
+      const deletedSet = new Set<string>([...current.deletedIds, ...incomingDeleted]);
+
+      const mergedMap = new Map<string, Record<string, unknown>>();
+      for (const item of incomingItems) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const id = String(rec.id || '').trim();
+        if (!id || !Array.isArray(rec.bankSoal)) continue;
+        deletedSet.delete(id);
+        mergedMap.set(id, rec);
+      }
+      for (const item of current.items) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const id = String(rec.id || '').trim();
+        if (!id || deletedSet.has(id) || !Array.isArray(rec.bankSoal)) continue;
+        if (!mergedMap.has(id)) {
+          mergedMap.set(id, rec);
+        } else {
+          const existing = mergedMap.get(id)!;
+          const existingTs = Date.parse(String(existing.updatedAt || '')) || 0;
+          const curTs = Date.parse(String(rec.updatedAt || '')) || 0;
+          if (curTs > existingTs) {
+            mergedMap.set(id, rec);
+          }
+        }
+      }
+
+      const items = Array.from(mergedMap.values()).sort((a, b) => {
+        const ta = Date.parse(String(a.updatedAt || a.createdAt || '')) || 0;
+        const tb = Date.parse(String(b.updatedAt || b.createdAt || '')) || 0;
+        return tb - ta;
+      });
+
+      const store: CbtQuizzesStore = {
+        items,
+        deletedIds: Array.from(deletedSet).slice(-500),
+        updatedAt: new Date().toISOString(),
+      };
+      saveCbtQuizzesStore(store);
+      res.json(store);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal menyimpan data kuis CBT.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.delete('/api/cbt-quizzes/:id', (req, res) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const current = readCbtQuizzesStore();
+      const items = current.items.filter((it) => String((it as Record<string, unknown>)?.id || '') !== id);
+      const deletedIds = Array.from(new Set([...current.deletedIds, id])).slice(-500);
+      const store: CbtQuizzesStore = {
+        items,
+        deletedIds,
+        updatedAt: new Date().toISOString(),
+      };
+      saveCbtQuizzesStore(store);
+      res.json(store);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal menghapus kuis CBT.';
+      res.status(500).json({ error: message });
+    }
+  });
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

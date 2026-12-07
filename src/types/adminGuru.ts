@@ -368,6 +368,7 @@ export interface GlobalStudentQueryOptions {
 export interface AppApiBridge {
   getState: () => LegacyAppState;
   save: () => void;
+  saveNow?: () => void;
   rerender: () => void;
   toast: (msg: string) => void;
   kaldikCompute: () => {
