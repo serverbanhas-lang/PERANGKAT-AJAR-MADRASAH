@@ -106,6 +106,50 @@ export interface QuizItem {
   syncedToGradeAt?: string;
 }
 
+export interface CbtQuizOptionItem {
+  id: string;
+  teks: string;
+}
+
+export interface CbtQuizMatchingPair {
+  id: string;
+  kiri: string;
+  kunciKanan: string;
+}
+
+export interface CbtQuizBankSoalItem {
+  nomor: number;
+  tipe: 'pg_tunggal' | 'pg_kompleks' | 'menjodohkan' | 'benar_salah';
+  stimulus: string;
+  pertanyaan: string;
+  opsi?: CbtQuizOptionItem[];
+  kunci?: string | string[];
+  pasangan?: CbtQuizMatchingPair[];
+  pilihanKanan?: CbtQuizOptionItem[];
+  pembahasan: string;
+}
+
+export interface CbtQuizRecord {
+  id: string;
+  judulTopik: string;
+  mapel: string;
+  elemen: string;
+  tingkatLabel: string;
+  faseLabel: string;
+  alokasiJp: string;
+  tujuanPembelajaran: string;
+  kelasId: string;
+  daftarKelas: string[];
+  unitId?: string;
+  tpKey?: string;
+  durasiMenit: number;
+  pinGuru: string;
+  materiText?: string;
+  bankSoal: CbtQuizBankSoalItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type MediaPembelajaranJenis =
   | 'slide-presentasi'
   | 'peta-konsep'
@@ -185,6 +229,7 @@ export interface AdminGuruState {
   // key: `${kelasId}::${mapelKey}`
   grades: Record<string, GradeBookData>;
   quizzes: QuizItem[];
+  cbtQuizzes?: CbtQuizRecord[];
   mediaPembelajaran: LearningMediaItem[];
 }
 

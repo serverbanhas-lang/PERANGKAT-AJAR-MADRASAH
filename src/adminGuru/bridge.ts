@@ -3,6 +3,7 @@ import type {
   AdminGuruState,
   AppApiBridge,
   AttendanceStatus,
+  CbtQuizRecord,
   DynamicTP,
   GlobalStudentQueryOptions,
   GradeBookData,
@@ -47,6 +48,7 @@ export function getDefaultAdminGuruState(): AdminGuruState {
     journals: [],
     grades: {},
     quizzes: [],
+    cbtQuizzes: [],
     mediaPembelajaran: [],
   };
 }
@@ -85,6 +87,31 @@ export function normalizeAdminGuruState(raw: unknown): AdminGuruState {
   const grades: Record<string, GradeBookData> =
     src.grades && typeof src.grades === 'object' ? { ...src.grades } : {};
   const quizzes = Array.isArray(src.quizzes) ? src.quizzes.map((q) => ({ ...q })) : [];
+  const cbtQuizzes: CbtQuizRecord[] = Array.isArray(src.cbtQuizzes)
+    ? src.cbtQuizzes
+        .filter((c): c is CbtQuizRecord => Boolean(c && typeof c === 'object' && Array.isArray(c.bankSoal)))
+        .map((c, idx) => ({
+          ...c,
+          id: String(c.id || `cbt_${idx}_${Date.now()}`),
+          judulTopik: String(c.judulTopik || 'Kuis CBT').trim(),
+          mapel: String(c.mapel || 'Mata Pelajaran').trim(),
+          elemen: String(c.elemen || '').trim(),
+          tingkatLabel: String(c.tingkatLabel || 'XI').trim(),
+          faseLabel: String(c.faseLabel || 'Fase F').trim(),
+          alokasiJp: String(c.alokasiJp || '2 JP').trim(),
+          tujuanPembelajaran: String(c.tujuanPembelajaran || '-').trim(),
+          kelasId: String(c.kelasId || ''),
+          daftarKelas: Array.isArray(c.daftarKelas) ? c.daftarKelas.map(String) : [],
+          durasiMenit: Math.max(5, Number(c.durasiMenit) || 45),
+          pinGuru: String(c.pinGuru || '2026').trim() || '2026',
+          bankSoal: c.bankSoal.map((b, bi) => ({
+            ...b,
+            nomor: Number(b.nomor) || bi + 1,
+          })),
+          createdAt: String(c.createdAt || new Date().toISOString()),
+          updatedAt: String(c.updatedAt || new Date().toISOString()),
+        }))
+    : [];
   const mediaPembelajaran = Array.isArray(src.mediaPembelajaran)
     ? src.mediaPembelajaran.map((m) => ({
         ...m,
@@ -100,6 +127,7 @@ export function normalizeAdminGuruState(raw: unknown): AdminGuruState {
     journals,
     grades,
     quizzes,
+    cbtQuizzes,
     mediaPembelajaran,
   };
 }

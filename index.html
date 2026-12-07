@@ -654,7 +654,7 @@ function __hydrateRootAdminGuru(st, mergeIncoming) {
     }
   }
   st.adminGuru = Object.assign(
-    { attendance: {}, journals: [], grades: {}, quizzes: [], mediaPembelajaran: [] },
+    { attendance: {}, journals: [], grades: {}, quizzes: [], cbtQuizzes: [], mediaPembelajaran: [] },
     ag,
     {
       classes: master.classes.map(c => Object.assign({}, c)),
@@ -1078,7 +1078,9 @@ V.drive={
     const journalCount = Array.isArray(ag.journals) ? ag.journals.length : 0;
     const gradesCount = ag.grades ? Object.keys(ag.grades).length : 0;
     const mediaCount = Array.isArray(ag.mediaPembelajaran) ? ag.mediaPembelajaran.length : 0;
-    const quizCount = Array.isArray(ag.quizzes) ? ag.quizzes.length : 0;
+    const quizCount =
+      (Array.isArray(ag.quizzes) ? ag.quizzes.length : 0) +
+      (Array.isArray(ag.cbtQuizzes) ? ag.cbtQuizzes.length : 0);
     const wsOtherCount = Object.keys(typeof wsIndex === 'function' ? wsIndex() : {}).length;
     return `
   <div class="panel">
