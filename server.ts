@@ -8,7 +8,24 @@ import { GoogleGenAI, Type } from '@google/genai';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT || 3000);
+function resolveListenPort(): number {
+  const portArgIdx = process.argv.findIndex((a) => a === '--port' || a.startsWith('--port='));
+  if (portArgIdx !== -1) {
+    const raw = process.argv[portArgIdx].includes('=')
+      ? process.argv[portArgIdx].split('=')[1]
+      : process.argv[portArgIdx + 1];
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  const envPort = Number(process.env.PORT || 0);
+  const nginxPort = Number(process.env.NGINX_PORT || 0);
+  if (process.env.NODE_ENV !== 'production' && envPort && nginxPort && envPort === nginxPort) {
+    return Number(process.env.DEFAULT_APP_PORT || 3000);
+  }
+  return envPort || 3000;
+}
+
+const PORT = resolveListenPort();
 const DATA_DIR = path.join(__dirname, '.data');
 const QUIZZES_FILE = path.join(DATA_DIR, 'quizzes.json');
 const MASTER_STUDENTS_FILE = path.join(DATA_DIR, 'master-students.json');
@@ -1362,22 +1379,32 @@ INSTRUKSI PENYUSUNAN SLIDE POWERPOINT:
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
+    const vitePromise = createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+    app.use(async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server berjalan pada http://0.0.0.0:${PORT}`);
+    });
+    await vitePromise;
   } else {
     const distDir = path.join(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server berjalan pada http://0.0.0.0:${PORT}`);
+    });
   }
-
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server berjalan pada http://0.0.0.0:${PORT}`);
-  });
 }
 
 startServer().catch((err) => {

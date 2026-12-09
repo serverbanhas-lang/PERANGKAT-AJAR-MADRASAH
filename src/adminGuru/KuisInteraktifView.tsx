@@ -166,6 +166,7 @@ export const KuisInteraktifView: React.FC = () => {
   const [showCanvasPromptPreview, setShowCanvasPromptPreview] = useState(false);
   const [includeRosterInCanvas, setIncludeRosterInCanvas] = useState(false);
   const [canvasPinGuru, setCanvasPinGuru] = useState('2026');
+  const [canvasPgTunggal, setCanvasPgTunggal] = useState<number>(15);
   const [canvasPgKompleks, setCanvasPgKompleks] = useState<number>(5);
   const [canvasMenjodohkan, setCanvasMenjodohkan] = useState<number>(2);
   const [canvasBenarSalah, setCanvasBenarSalah] = useState<number>(3);
@@ -476,6 +477,14 @@ export const KuisInteraktifView: React.FC = () => {
     selectedTpKey,
   ]);
 
+  const canvasEffectivePg = useMemo(() => {
+    const subTotal = canvasPgTunggal + canvasPgKompleks + canvasMenjodohkan + canvasBenarSalah;
+    return subTotal < 25 ? canvasPgTunggal + (25 - subTotal) : canvasPgTunggal;
+  }, [canvasPgTunggal, canvasPgKompleks, canvasMenjodohkan, canvasBenarSalah]);
+
+  const canvasTotalSoal =
+    canvasEffectivePg + canvasPgKompleks + canvasMenjodohkan + canvasBenarSalah;
+
   const geminiCanvasQuizPrompt = useMemo(() => {
     const kelasObj = adminState.classes.find((c) => c.id === selectedKelasId);
     const sameLevelClasses = kelasObj
@@ -494,11 +503,11 @@ export const KuisInteraktifView: React.FC = () => {
       namaSekolah: legacy?.identitas?.namaSekolah || 'MA Banu Hasyim',
       guru: legacy?.identitas?.guru || '',
       pinGuru: canvasPinGuru,
-      jumlahPG,
+      jumlahPG: canvasEffectivePg,
       jumlahPGKompleks: canvasPgKompleks,
       jumlahMenjodohkan: canvasMenjodohkan,
       jumlahBenarSalah: canvasBenarSalah,
-      jumlahEsai,
+      jumlahEsai: 0,
       durasiMenit: durasi,
       tingkatKesulitan: kesulitan,
       studentNames: includeRosterInCanvas ? classRoster : undefined,
@@ -506,6 +515,7 @@ export const KuisInteraktifView: React.FC = () => {
   }, [
     adminState.classes,
     canvasBenarSalah,
+    canvasEffectivePg,
     canvasMenjodohkan,
     canvasPgKompleks,
     canvasPinGuru,
@@ -514,8 +524,6 @@ export const KuisInteraktifView: React.FC = () => {
     durasi,
     dynamicTPs,
     includeRosterInCanvas,
-    jumlahEsai,
-    jumlahPG,
     judulKuis,
     kesulitan,
     legacy?.identitas?.guru,
@@ -2131,14 +2139,17 @@ export const KuisInteraktifView: React.FC = () => {
                   <div className="text-xs text-[#0b3c32] bg-[#e7f5ef] border border-[#8ac5b2] rounded-lg p-3 space-y-1.5">
                     <div className="font-bold flex items-center gap-1.5">
                       <MonitorCheck className="w-4 h-4 text-[#0c6a5a]" />
-                      Buat Aplikasi Kuis CBT Siap Bagikan di Gemini Canvas (Nuansa Islami)
+                      Buat Aplikasi Web CBT Siap Bagikan di Gemini Canvas (Min. 25 Soal)
                     </div>
                     <p className="leading-relaxed text-[#1f5547]">
-                      Prompt otomatis menyusun web <b>CBT 1 file HTML lengkap</b> bernuansa Islami
-                      (hijau zamrud &amp; emas) dengan <b>Dasbor Guru ber-PIN</b>, tombol{' '}
-                      <b>Kunci Jawaban + Afirmasi &amp; Pembahasan</b> per soal, dukungan{' '}
-                      <b>font Arab berharakat (RTL)</b>, <b>Refleksi Pembelajaran</b>, serta soal
-                      HOTS &amp; literasi numerasi sesuai <b>Mapel, Pertemuan/JP, dan Bahan Ajar</b>.
+                      Prompt otomatis memerintahkan Gemini Canvas membangun{' '}
+                      <b>Aplikasi Web CBT interaktif siap pakai</b> (bukan sekadar kode HTML
+                      mentah) bernuansa Islami hijau zamrud &amp; emas dengan{' '}
+                      <b>Dasbor Guru ber-PIN</b>, tombol <b>Kunci Jawaban + Afirmasi &amp; Pembahasan</b>{' '}
+                      per soal, dukungan <b>font Arab berharakat (RTL)</b>, dan{' '}
+                      <b>Refleksi Pembelajaran</b>. Jumlah soal wajib minimal <b>25 soal</b>; jika
+                      teks bahan ajar kurang luas, Gemini otomatis melengkapi dari referensi internet
+                      yang relevan dengan materi.
                     </p>
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       <span className="badge">Mapel: {selectedMapel}</span>
@@ -2147,18 +2158,23 @@ export const KuisInteraktifView: React.FC = () => {
                         {adminState.classes.find((c) => c.id === selectedKelasId)?.nama || 'Kelas'}
                       </span>
                       <span className="badge hots">
-                        Total{' '}
-                        {jumlahPG +
-                          canvasPgKompleks +
-                          canvasMenjodohkan +
-                          canvasBenarSalah +
-                          jumlahEsai}{' '}
-                        Soal · {durasi} Menit
+                        Total {canvasTotalSoal} Soal (Min. 25) · {durasi} Menit
                       </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-white border border-[#d3dcdf] rounded-lg p-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 bg-white border border-[#d3dcdf] rounded-lg p-2.5">
+                    <div>
+                      <label className="f !text-[11px]">PG Tunggal (A–E)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={40}
+                        className="in !py-1 text-xs"
+                        value={canvasPgTunggal}
+                        onChange={(e) => setCanvasPgTunggal(Math.max(0, Number(e.target.value)))}
+                      />
+                    </div>
                     <div>
                       <label className="f !text-[11px]">PG Kompleks (A–E)</label>
                       <input

@@ -2358,12 +2358,16 @@ export function buildQuizGeminiCanvasPrompt(params: {
   tingkatKesulitan: string;
   studentNames?: Array<{ nisn: string; nama: string }>;
 }): string {
-  const pg = Math.max(0, Number(params.jumlahPG || 0));
+  let pg = Math.max(0, Number(params.jumlahPG ?? 15));
   const pgKompleks = Math.max(0, Number(params.jumlahPGKompleks ?? 5));
   const menjodohkan = Math.max(0, Number(params.jumlahMenjodohkan ?? 2));
   const benarSalah = Math.max(0, Number(params.jumlahBenarSalah ?? 3));
   const esai = Math.max(0, Number(params.jumlahEsai || 0));
-  const totalSoal = Math.max(1, pg + pgKompleks + menjodohkan + benarSalah + esai);
+  const rawTotal = pg + pgKompleks + menjodohkan + benarSalah + esai;
+  if (rawTotal < 25) {
+    pg += 25 - rawTotal;
+  }
+  const totalSoal = pg + pgKompleks + menjodohkan + benarSalah + esai;
 
   const namaSekolah = (params.namaSekolah || 'MA Banu Hasyim').trim() || 'MA Banu Hasyim';
   const namaSekolahUpper = namaSekolah.toUpperCase();
@@ -2384,16 +2388,26 @@ export function buildQuizGeminiCanvasPrompt(params: {
     : '';
 
   const komposisiParts = [
-    pg > 0 ? `${pg} soal Pilihan Ganda (Opsi A–E)` : '',
+    pg > 0 ? `${pg} soal Pilihan Ganda Tunggal (Opsi A–E)` : '',
     pgKompleks > 0 ? `${pgKompleks} soal Pilihan Ganda Kompleks (Opsi A–E, lebih dari satu jawaban benar)` : '',
     menjodohkan > 0 ? `${menjodohkan} soal Menjodohkan` : '',
     benarSalah > 0 ? `${benarSalah} soal Benar / Salah` : '',
     esai > 0 ? `${esai} soal Esai / Uraian` : '',
   ].filter(Boolean);
 
-  return `Buatkan langsung di **Gemini Canvas** aplikasi web CBT (Computer Based Test) interaktif dalam satu file HTML lengkap (menggunakan Tailwind CSS CDN dan ikon Lucide/FontAwesome) dengan tampilan antarmuka yang bersih, modern, responsif, dan **mempertahankan warna dasbor nuansa Islami** (hijau zamrud \`#0c6a5a\` / \`#093f36\`, aksen emas \`#c68a0f\`, latar krem/putih lembut \`#f8faf8\`) untuk ujian Mata Pelajaran **${mapel}** (${kelasShort}) di **${namaSekolah}**.
+  return `Buatkan langsung di **Gemini Canvas** sebuah **Aplikasi Web CBT (Computer Based Test) Interaktif siap pakai** (dirender langsung sebagai aplikasi web hidup di Pratinjau Canvas — gunakan React / Web App interaktif dengan Tailwind CSS dan ikon Lucide, **BUKAN sekadar menampilkan kode teks HTML mentah**) agar guru dapat langsung menekan tombol **Bagikan (Share)** dan membagikan tautan aplikasi CBT ini kepada siswa untuk langsung dikerjakan.
 
-Spesifikasi Tampilan & Fitur:
+Tampilan antarmuka harus bersih, modern, responsif di HP/laptop siswa, dan **mempertahankan warna dasbor nuansa Islami** (hijau zamrud \`#0c6a5a\` / \`#093f36\`, aksen emas \`#c68a0f\`, latar krem/putih lembut \`#f8faf8\`) untuk ujian Mata Pelajaran **${mapel}** (${kelasShort}) di **${namaSekolah}**.
+
+ATURAN WAJIB JUMLAH SOAL & SUMBER MATERI (TIDAK BOLEH DILANGGAR):
+1. **JUMLAH SOAL WAJIB TEPAT ${totalSoal} SOAL (MINIMAL 25 SOAL, TIDAK BOLEH KURANG SATU SOAL PUN!)**:
+   - Seluruh soal dari nomor **1 sampai ${totalSoal}** harus terisi lengkap 100% di dalam aplikasi (stimulus, pertanyaan, opsi/pasangan, kunci jawaban, dan pembahasan).
+   - **DILARANG KERAS** menyingkat, memotong, memakai komentar \`// ... lanjutkan sendiri\`, memakai placeholder, atau mengurangi jumlah soal menjadi kurang dari **${totalSoal} soal**.
+2. **ATURAN PENGAYAAN MATERI DARI INTERNET YANG RELEVAN**:
+   - Jadikan teks **BAHAN AJAR MENDALAM** di bawah sebagai sumber acuan utama.
+   - **APABILA teks bahan ajar yang dilampirkan belum mencukupi, masih singkat, atau kurang luas untuk menyusun ${totalSoal} soal berkualitas**, maka **WAJIB mengambil/melengkapi materi dari pengetahuan & referensi internet yang terpercaya dan relevan** dengan Mata Pelajaran **${mapel}**, jenjang **${kelasShort}** (Kurikulum Kemenag Madrasah Aliyah), Topik **"${params.judul || 'Materi Pertemuan'}"**, serta Tujuan Pembelajaran (**${params.tp || '-'}**), termasuk dalil Al-Qur'an/Hadits sahih berharakat lengkap, kaidah, atau studi kasus kontekstual yang sesuai.
+
+SPESIFIKASI APLIKASI CBT YANG HARUS DIBANGUN:
 1. **Header Aplikasi (Nuansa Islami Hijau Zamrud)**:
    - Logo ikon buku/pendidikan di sebelah kiri.
    - Judul: **"${namaSekolahUpper}"** dan subjudul: **"CBT ${mapel} • ${kelasShort} • ${params.pertemuanJp}"**.
@@ -2417,23 +2431,23 @@ Spesifikasi Tampilan & Fitur:
    - Tampilkan nama siswa, kelas, nomor absen, mata pelajaran (${mapel}), pertemuan (${params.pertemuanJp}), dan **timer hitung mundur ${params.durasiMenit} menit**.
    - Navigasi nomor soal (**1 sampai ${totalSoal}**) yang berubah warna jika sudah dijawab/dikunci.
    - Gunakan font Arab (**Amiri** atau **Scheherazade New** dari Google Fonts) yang besar, jelas, berharakat lengkap, dan rata kanan (\`dir="rtl"\`) untuk setiap teks Arab, dalil Al-Qur'an/Hadits, atau kosakata Arab yang muncul di soal maupun pembahasan.
-   - Pada setiap soal (Pilihan Ganda, PG Kompleks, Menjodohkan, Benar/Salah${esai > 0 ? ', maupun Esai' : ''}), sediakan tombol **"Kunci Jawaban"**. Jika siswa memilih/mengisi jawaban lalu menekan **"Kunci Jawaban"**, pilihan tidak bisa diubah lagi, dan langsung muncul kotak afirmasi (**Benar / Salah**) beserta pembahasan singkat dalam Bahasa Indonesia.
-   - Buatkan langsung seluruh **${totalSoal} soal ${mapel}** (${kelasShort}, Kurikulum Kemenag / Merdeka Madrasah Aliyah, tingkat kesulitan **${params.tingkatKesulitan}**) secara lengkap di dalam kode tanpa placeholder atau komentar penyingkat (\`// ...\`), khusus membahas bab/materi yang diajarkan pada **${params.pertemuanJp}** sesuai data di bawah:
+   - Pada setiap soal (Pilihan Ganda Tunggal, PG Kompleks, Menjodohkan, Benar/Salah${esai > 0 ? ', maupun Esai' : ''}), sediakan tombol **"Kunci Jawaban"**. Jika siswa memilih/mengisi jawaban lalu menekan **"Kunci Jawaban"**, pilihan tidak bisa diubah lagi, dan langsung muncul kotak afirmasi (**Benar / Salah**) beserta pembahasan singkat dalam Bahasa Indonesia.
+   - Susun **seluruh ${totalSoal} soal ${mapel}** (${kelasShort}, tingkat kesulitan **${params.tingkatKesulitan}**) membahas topik berikut:
      * **Judul / Topik Pertemuan**: ${params.judul || 'Materi Pertemuan'}
      * **Tujuan Pembelajaran (TP)**: ${params.tp || '-'}
      * **Integrasi Kurikulum Berbasis Cinta (KBC)**: ${params.kbc || '-'}
      * **Guru Pengampu**: ${params.guru || '-'}
 
 4. **Halaman Refleksi & Hasil Akhir**:
-   - Setelah semua soal dikunci, muncul tombol **"Selesai & Isi Refleksi"**.
+   - Setelah seluruh **${totalSoal} soal** dikunci, muncul tombol **"Selesai & Isi Refleksi"**.
    - Siswa wajib mengisi form singkat **Refleksi Pembelajaran** (*"Materi apa yang paling mudah dipahami?"* dan *"Bagian mana yang masih terasa sulit?"*).
-   - Setelah mengirim refleksi, tampilkan skor akhir siswa, rincian benar/salah, simpan hasilnya ke \`localStorage\` agar bisa dipantau di **"Dasbor Guru"**, dan sediakan tombol cetak/salin bukti hasil.
+   - Setelah mengirim refleksi, tampilkan skor akhir siswa (skala 0–100), rincian benar/salah, simpan hasilnya ke \`localStorage\` agar bisa dipantau di **"Dasbor Guru"**, dan sediakan tombol cetak/salin bukti hasil.
 ${rosterSection}
-BAHAN AJAR MENDALAM (SUMBER UTAMA MATERI PERTEMUAN & JP):
+BAHAN AJAR MENDALAM (SUMBER UTAMA MATERI PERTEMUAN & JP — LENGKAPI DARI INTERNET JIKA BELUM CUKUP UNTUK ${totalSoal} SOAL):
 ${String(params.materiText || '').slice(0, 16000)}
 
-INSTRUKSI PENTING GEMINI CANVAS:
-Langsung tuliskan 1 file HTML5 lengkap dan fungsional di **Gemini Canvas** dengan seluruh ${totalSoal} soal terisi penuh dan siap dibagikan ke siswa.`;
+INSTRUKSI AKHIR GEMINI CANVAS:
+Bangun dan jalankan langsung sebagai **Aplikasi Web CBT Interaktif lengkap di Gemini Canvas** (siap langsung diklik **Share / Bagikan** untuk dibagikan link aplikasinya ke siswa) dengan **tepat ${totalSoal} soal terisi penuh** (tidak boleh kurang dari 25 soal).`;
 }
 
 export function buildMediaExternalPrompt(params: {
