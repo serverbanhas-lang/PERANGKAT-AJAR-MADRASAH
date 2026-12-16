@@ -1,12 +1,14 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const IS_VERCEL = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.VERCEL_URL);
 
 function resolveListenPort(): number {
   const portArgIdx = process.argv.findIndex((a) => a === '--port' || a.startsWith('--port='));
@@ -26,7 +28,9 @@ function resolveListenPort(): number {
 }
 
 const PORT = resolveListenPort();
-const DATA_DIR = path.join(__dirname, '.data');
+const DATA_DIR = IS_VERCEL
+  ? path.join(os.tmpdir(), 'ma-banu-hasyim-data')
+  : path.join(__dirname, '.data');
 const QUIZZES_FILE = path.join(DATA_DIR, 'quizzes.json');
 const MASTER_STUDENTS_FILE = path.join(DATA_DIR, 'master-students.json');
 const CBT_QUIZZES_FILE = path.join(DATA_DIR, 'cbt-quizzes.json');
@@ -205,7 +209,7 @@ function getGenAI(): GoogleGenAI {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error(
-      'GEMINI_API_KEY belum terpasang pada Settings > Secrets server. Gunakan tombol "Salin Prompt (Gemini / ChatGPT)" lalu "Tempel JSON", atau pasang API Key di Secrets panel.'
+      'GEMINI_API_KEY belum terpasang pada Environment Variables server (Vercel / Secrets). Gunakan tombol "Opsi Prompt / Tempel JSON", atau pasang GEMINI_API_KEY di Environment Variables Vercel / Secrets panel.'
     );
   }
   return new GoogleGenAI({
@@ -277,7 +281,7 @@ function formatGeminiError(err: unknown, fallbackMsg: string): { status: number;
 async function generateContentWithRetry(
   ai: GoogleGenAI,
   params: Parameters<GoogleGenAI['models']['generateContent']>[0],
-  maxAttempts = 3
+  maxAttempts = IS_VERCEL ? 2 : 3
 ) {
   let lastErr: unknown;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -379,9 +383,25 @@ function generateAccessCode(existing: Record<string, PublishedQuizRecord>): stri
   return `MA-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 }
 
-async function startServer() {
+export function createApiApp(): express.Express {
   const app = express();
+  app.use((req, _res, next) => {
+    const r = req as express.Request & { _body?: boolean; readableEnded?: boolean };
+    if (r._body !== true && r.body !== undefined && (r.readableEnded || IS_VERCEL)) {
+      r._body = true;
+    }
+    next();
+  });
   app.use(express.json({ limit: '6mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    const rawKey = (process.env.GEMINI_API_KEY || '').trim();
+    res.json({
+      ok: true,
+      runtime: IS_VERCEL ? 'vercel' : 'node',
+      hasGeminiKey: Boolean(rawKey && rawKey !== 'MY_GEMINI_API_KEY'),
+    });
+  });
 
   // Endpoint materi ajar (kompatibel dengan Konten Materi & Bahan Ajar Mendalam)
   app.post('/api/generate-materi', async (req, res) => {
@@ -553,6 +573,7 @@ INSTRUKSI:
         model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -744,6 +765,7 @@ ATURAN WAJIB:
           model: 'gemini-4-hydrogen',
           contents: prompt,
           config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -763,10 +785,19 @@ ATURAN WAJIB:
       };
 
       let rawItems: Array<Record<string, unknown>> = [];
-      if (total > 12 && cntPg > 0 && cntPgk + cntMatch + cntBs > 0) {
-        const part1 = await runCbtBatch({ pg: cntPg, pgk: 0, match: 0, bs: 0 });
-        const part2 = await runCbtBatch({ pg: 0, pgk: cntPgk, match: cntMatch, bs: cntBs });
-        rawItems = [...part1, ...part2];
+      if (total > 7) {
+        const batches: Array<{ pg: number; pgk: number; match: number; bs: number }> = [];
+        let remainingPg = cntPg;
+        while (remainingPg > 0) {
+          const take = Math.min(5, remainingPg);
+          batches.push({ pg: take, pgk: 0, match: 0, bs: 0 });
+          remainingPg -= take;
+        }
+        if (cntPgk + cntMatch + cntBs > 0) {
+          batches.push({ pg: 0, pgk: cntPgk, match: cntMatch, bs: cntBs });
+        }
+        const results = await Promise.all(batches.map((b) => runCbtBatch(b)));
+        rawItems = results.flat();
       } else {
         rawItems = await runCbtBatch({ pg: cntPg, pgk: cntPgk, match: cntMatch, bs: cntBs });
       }
@@ -1377,6 +1408,26 @@ INSTRUKSI PENYUSUNAN SLIDE POWERPOINT:
     }
   });
 
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      error: `Endpoint API tidak ditemukan: ${req.method} ${req.originalUrl}`,
+    });
+  });
+
+  return app;
+}
+
+let cachedApiApp: express.Express | null = null;
+export function getApiApp(): express.Express {
+  if (!cachedApiApp) {
+    cachedApiApp = createApiApp();
+  }
+  return cachedApiApp;
+}
+
+async function startServer() {
+  const app = getApiApp();
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vitePromise = createViteServer({
@@ -1407,7 +1458,12 @@ INSTRUKSI PENYUSUNAN SLIDE POWERPOINT:
   }
 }
 
-startServer().catch((err) => {
-  console.error('Gagal menjalankan server:', err);
-  process.exit(1);
-});
+const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+const isDirectRun = !IS_VERCEL && entryPath === path.resolve(__filename);
+
+if (isDirectRun) {
+  startServer().catch((err) => {
+    console.error('Gagal menjalankan server:', err);
+    process.exit(1);
+  });
+}
